@@ -1,0 +1,40 @@
+# name<TAB>clone URL<TAB>upstream description
+aosp-manifest	https://android.googlesource.com/platform/manifest	AOSP repo manifest
+cuttlefish	https://android.googlesource.com/device/google/cuttlefish	Android Cuttlefish device configuration and launcher
+goldfish-device	https://android.googlesource.com/device/generic/goldfish	Android Goldfish device configuration
+goldfish-kernel	https://android.googlesource.com/kernel/goldfish	Goldfish kernel
+android-system-core	https://android.googlesource.com/platform/system/core	Android system core; includes libsparse
+android-system-extras	https://android.googlesource.com/platform/system/extras	Android system extras; includes partition_tools
+mkbootimg	https://android.googlesource.com/platform/system/tools/mkbootimg	Android boot image tools
+avb	https://android.googlesource.com/platform/external/avb	Android Verified Boot tools and library
+sepolicy	https://android.googlesource.com/platform/system/sepolicy	Android SELinux policy
+adb	https://android.googlesource.com/platform/packages/modules/adb	Android Debug Bridge
+android-common-kernel	https://android.googlesource.com/kernel/common	Android common kernel and GKI base
+kernel-superproject	https://android.googlesource.com/kernel/superproject	Android kernel superproject
+kernel-manifest	https://android.googlesource.com/kernel/manifest	Android kernel manifest
+kernel-configs	https://android.googlesource.com/kernel/configs	Android kernel configuration repository
+linux-upstream	https://github.com/torvalds/linux.git	Upstream Linux kernel
+crosvm	https://github.com/google/crosvm.git	Rust virtual machine monitor
+gfxstream	https://android.googlesource.com/platform/hardware/google/gfxstream	Android guest-host graphics transport
+virglrenderer	https://gitlab.freedesktop.org/virgl/virglrenderer.git	VirGL renderer
+mesa	https://gitlab.freedesktop.org/mesa/mesa.git	Mesa graphics stack
+swiftshader	https://github.com/google/swiftshader.git	Software Vulkan implementation
+vulkan-headers	https://github.com/KhronosGroup/Vulkan-Headers.git	Vulkan API headers
+vulkan-loader	https://github.com/KhronosGroup/Vulkan-Loader.git	Vulkan loader
+angle	https://github.com/google/angle.git	ANGLE graphics translation layer
+payload-dumper-go	https://github.com/ssut/payload-dumper-go.git	Android OTA payload extractor
+erofs-utils	https://github.com/erofs/erofs-utils.git	EROFS filesystem utilities
+magisk	https://github.com/topjohnwu/Magisk.git	Android boot and root management tooling
+e2fsprogs	https://github.com/tytso/e2fsprogs.git	ext filesystem utilities
+lz4	https://github.com/lz4/lz4.git	LZ4 compression library
+zstd	https://github.com/facebook/zstd.git	Zstandard compression library
+xz	https://github.com/tukaani-project/xz.git	XZ compression tools and library
+libarchive	https://github.com/libarchive/libarchive.git	Archive reading and writing library
+protobuf	https://github.com/protocolbuffers/protobuf.git	Protocol Buffers
+virtio-spec	https://github.com/oasis-tcs/virtio-spec.git	VirtIO specifications
+dtc	https://github.com/dgibson/dtc.git	Device Tree Compiler and libfdt
+libusb	https://github.com/libusb/libusb.git	USB userspace library
+libdrm	https://gitlab.freedesktop.org/mesa/drm.git	Direct Rendering Manager userspace library
+libxml2	https://github.com/GNOME/libxml2.git	XML parser library
+openssl	https://github.com/openssl/openssl.git	TLS and cryptography library
+zlib	https://github.com/madler/zlib.git	Deflate compression library
