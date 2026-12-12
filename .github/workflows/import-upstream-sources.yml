@@ -106,7 +106,7 @@ jobs:
 
             git add -A -- "$dst"
             if [[ -f .gitattributes ]]; then git add .gitattributes; fi
-            git diff --cached --check
+            # Preserve upstream source bytes verbatim; upstream files may intentionally contain trailing whitespace.
             if git diff --cached --quiet; then
               echo "No source changes for $name."
             else
