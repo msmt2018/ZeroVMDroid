@@ -38,3 +38,14 @@ libdrm	https://gitlab.freedesktop.org/mesa/drm.git	Direct Rendering Manager user
 libxml2	https://github.com/GNOME/libxml2.git	XML parser library
 openssl	https://github.com/openssl/openssl.git	TLS and cryptography library
 zlib	https://github.com/madler/zlib.git	Deflate compression library
+android-virtualization-framework	https://android.googlesource.com/platform/packages/modules/Virtualization	Android Virtualization Framework (AVF), VM management and virtualization services
+kernel-virtual-device	https://android.googlesource.com/kernel/common-modules/virtual-device	Android common kernel virtual-device modules
+kernel-virtio-msg	https://android.googlesource.com/kernel/common-modules/virtio-msg	Android virtio message transport kernel module
+kernel-binder	https://android.googlesource.com/kernel/common-modules/binder	Android Binder kernel modules
+libufdt	https://android.googlesource.com/platform/system/libufdt	Flattened Device Tree utility library
+libvintf	https://android.googlesource.com/platform/system/libvintf	Android VINTF compatibility and manifest library
+libziparchive	https://android.googlesource.com/platform/system/libziparchive	Android ZIP archive library
+android-logging	https://android.googlesource.com/platform/system/logging	Android logging libraries and tools
+android-update-engine	https://android.googlesource.com/platform/system/update_engine	Android A/B system update engine
+libdmabufheap	https://android.googlesource.com/platform/system/memory/libdmabufheap	Android DMA-BUF heap userspace library
+libprocessgroup	https://android.googlesource.com/platform/system/core	Android process group and cgroup support (source is in system/core)
