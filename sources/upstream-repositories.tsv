@@ -48,4 +48,4 @@ libziparchive	https://android.googlesource.com/platform/system/libziparchive	And
 android-logging	https://android.googlesource.com/platform/system/logging	Android logging libraries and tools
 android-update-engine	https://android.googlesource.com/platform/system/update_engine	Android A/B system update engine
 libdmabufheap	https://android.googlesource.com/platform/system/memory/libdmabufheap	Android DMA-BUF heap userspace library
-libprocessgroup	https://android.googlesource.com/platform/system/core	Android process group and cgroup support (source is in system/core)
+libprocinfo	https://android.googlesource.com/platform/system/libprocinfo	Android process and system information library
