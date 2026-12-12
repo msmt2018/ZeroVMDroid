@@ -2,7 +2,7 @@
 
 > 文档状态：架构设计与可行性边界  
 > 适用范围：Android 手机端、免 Root 应用沙盒、ROM/GSI 导入与运行实验  
-> 两条主路线：A. 用户态 Binder + 容器隔离（无 QEMU）；B. QEMU TCG + 独立 Guest Kernel  
+> 两条主路线：A. 用户态 Binder + 容器隔离（含共享宿主内核与内置独立 Guest Kernel 两种执行形态）；B. Pure User-space Backend（QEMU TCG + 独立 Guest Kernel）  
 > 权限补充：ADB / Shizuku Shell 授权桥接，不作为第三种虚拟化引擎。
 
 ---
@@ -11,22 +11,22 @@
 
 ZeroVMDroid 需要在普通 Android 手机上研究两种不依赖 Root 的运行形态：
 
-- **路线 A：User-space Android Container**。复用宿主 Linux 内核，在应用可访问的进程和文件范围内运行经过适配的 Android 用户空间组件。它不是完整虚拟机，也不能把任意原版 GSI 的 system.img 直接当成可启动系统。
-- **路线 B：Pure User-space System Emulation**。在普通应用进程中运行 QEMU TCG，模拟 Guest CPU、内存管理和虚拟设备，启动独立 Guest Kernel，再启动 GSI。它不需要宿主 KVM，但仍受 Android 应用沙盒、CPU 性能、内存和图形接口限制。
+- **路线 A：User-space Binder + Container Runtime**。包含两种执行形态：A1 共享宿主 Linux Kernel 的用户态容器；A2 使用项目内置 Guest Kernel Runtime/VMM 启动独立内核和完整 GSI 启动链。A2 必须具备真实 vCPU 执行、Guest 内存、异常/中断和虚拟设备能力，不能由 Binder socket 或 Hook 单独替代。
+- **路线 B：Pure User-space Backend（QEMU TCG）**。在普通应用进程中运行 QEMU TCG，模拟 Guest CPU、内存管理和虚拟设备，启动独立 Guest Kernel，再启动 GSI。它不要求宿主 KVM；也可作为 A2 的一种软件执行后端。仍受 Android 应用沙盒、CPU 性能、内存和图形接口限制。
 - **权限桥接：Shizuku / ADB Shell**。用户通过 Android 无线调试或 USB ADB 明确授权后，可让受控服务以 Shell UID 执行允许的系统操作。它不是 Root，也不自动获得任意内核接口权限，更不应依赖未披露的系统漏洞。
 
 两条主路线解决的问题不同，不能用单一性能指标比较：
 
-| 维度 | 路线 A：用户态容器 | 路线 B：QEMU TCG 独立内核 |
-|---|---|---|
-| Guest Kernel | 不运行独立 Guest Kernel，共享 Host Kernel | 运行独立 Guest Kernel |
-| CPU 执行 | 同架构用户态指令由宿主 CPU 原生执行 | Guest CPU 指令由 TCG 翻译执行 |
-| 内核隔离 | 无独立内核边界，主要是进程/文件/IPC 逻辑隔离 | 有独立 Guest 内核与虚拟硬件边界；仍需正确配置 VMM 沙盒 |
-| 原版 GSI | 不能原样启动；需要用户空间拆分、适配和服务替代 | 在 Guest Kernel、ramdisk、vendor、设备模型和启动参数匹配时可尝试完整启动 |
-| Binder | 必须使用宿主 Binder 或实现兼容代理；用户态 socket 不等于 Binder 驱动 | Guest Kernel 提供自己的 Binder 驱动 |
-| HAL / 驱动 | 需要宿主代理、虚拟服务或明确禁用 | 需要 Guest 虚拟设备与对应 Guest HAL/驱动 |
-| 资源开销 | 通常较低，但兼容层和多进程服务仍有成本 | 较高；CPU 仿真、Guest 内存和设备模型均消耗资源 |
-| 适用目标 | 应用/Framework 级隔离运行、兼容性实验 | 完整系统启动、内核实验、跨 Host Android 版本运行 Guest |
+| 维度 | 路线 A1：共享内核容器 | 路线 A2：内置独立内核引擎 | 路线 B：QEMU TCG |
+|---|---|---|---|
+| Guest Kernel | 不运行独立 Guest Kernel，共享 Host Kernel | 运行独立 Guest Kernel | 运行独立 Guest Kernel |
+| CPU 执行 | 同架构用户态指令由宿主 CPU 原生执行 | 可插拔 VMM：设备许可时走 AVF/KVM；否则必须有软件 CPU 模拟器 | QEMU TCG 翻译/执行 Guest CPU 指令 |
+| 内核隔离 | 无独立内核边界，主要是进程/文件/IPC 逻辑隔离 | 独立 Guest 内核与虚拟设备边界；隔离强度取决于 VMM 与 Host 安全边界 | 独立 Guest 内核与虚拟硬件边界；仍需正确配置 VMM 沙盒 |
+| 原版 GSI | 不能原样启动；需要用户空间拆分、适配和服务替代 | Guest Kernel、ramdisk、vendor、DTB、设备模型和启动参数匹配时可尝试完整启动 | Guest Kernel、ramdisk、vendor、设备模型和启动参数匹配时可尝试完整启动 |
+| Binder | 使用宿主 Binder 或有限兼容代理 | Guest Kernel 提供自己的 Binder 驱动 | Guest Kernel 提供自己的 Binder 驱动 |
+| HAL / 驱动 | 需要宿主代理、虚拟服务或明确禁用 | 需要 Guest 虚拟设备与对应 Guest HAL/驱动 | 需要 Guest 虚拟设备与对应 Guest HAL/驱动 |
+| 资源开销 | 通常较低，但兼容层和多进程服务仍有成本 | 取决于硬件加速或软件模拟；完整 Guest 仍有内存/设备开销 | 较高；CPU 仿真、Guest 内存和设备模型均消耗资源 |
+| 适用目标 | 应用/Framework 级隔离运行、兼容性实验 | 无 QEMU 依赖的独立 Guest 系统运行；可插拔硬件/软件执行后端 | 纯用户态软件模拟、完整 Guest 启动与内核实验 |
 
 **不可承诺：** 任意 GSI、任意 Android 版本、任意 ARM 手机都能在免 Root 下运行。镜像“可解析”、用户空间“可执行”和完整 Android Guest“可启动”是三个不同验收等级。
 
@@ -63,7 +63,7 @@ ZeroVMDroid 需要在普通 Android 手机上研究两种不依赖 Root 的运�
 
 ### 3.1 定义与运行模型
 
-路线 A 不启动第二个 Linux 内核。宿主 Android 内核负责进程调度、虚拟内存、文件描述符、Binder 驱动和安全策略。ZeroVMDroid 在应用私有目录中准备 Guest 用户空间文件树，并通过受控 loader、兼容库、IPC 代理和资源桥接运行选定的程序或服务。
+路线 A 不是单一的共享内核容器，而是一个用户态运行时产品族，包含 A1 和 A2 两种执行形态。**A1** 不启动第二个 Linux 内核：宿主 Android 内核负责进程调度、虚拟内存、文件描述符、Binder 驱动和安全策略；ZeroVMDroid 在应用私有目录中准备 Guest 用户空间文件树，并通过受控 loader、兼容库、IPC 代理和资源桥接运行选定的程序或服务。**A2** 则由项目内置的 Guest Kernel Runtime/VMM 启动独立内核，具体边界见 3.1.1。
 
 其更准确的定位是：
 
@@ -73,6 +73,49 @@ ZeroVMDroid 需要在普通 Android 手机上研究两种不依赖 Root 的运�
 - 面向指定 Android 版本和目标应用的兼容性容器。
 
 它不是“把 GSI 镜像挂载后就能运行完整 Android”。GSI 的 init、zygote、servicemanager、system_server、SurfaceFlinger 等组件对内核接口、Binder 驱动、SELinux、属性服务、HAL、设备节点和启动时序有大量依赖。单纯提供目录重定向和一个 Binder socket 无法满足这些契约。
+
+### 3.1.1 A2：内置独立 Guest Kernel Runtime
+
+A2 是路线 A 必须具备的第二种执行形态：应用内置完整的 Guest Kernel 启动与设备运行引擎，使处理后的 GSI 不再依赖宿主 Android 的 Framework/Binder 服务栈。Guest Kernel 在自己的虚拟 CPU/执行环境中启动，Guest Binder 驱动、Guest init、zygote、system_server 和 Guest HAL 均属于 Guest 边界。
+
+**A2 必须具备的内核执行能力：**
+
+- Guest CPU 上下文：寄存器、异常级别语义、原子指令、定时器和中断；
+- Guest 内存管理：独立 Guest RAM、地址转换、页表/TLB 语义和内存访问保护；
+- 启动工件加载：Kernel Image、DTB、initramfs/vendor ramdisk、bootconfig/cmdline；
+- 虚拟设备模型：virtio-blk、console、net、input，后续再扩展 GPU/audio/vsock；
+- Guest 启动顺序：boot handoff → Guest Kernel → first-stage init → 分区/逻辑分区挂载 → second-stage init → servicemanager → zygote → system_server → SurfaceFlinger/系统服务；
+- Guest Binder：由 Guest Kernel 中的 Binder 驱动提供 `/dev/binder`、`/dev/hwbinder`、`/dev/vndbinder` 等接口，不能把 Host Binder socket 伪装成 Guest 内核驱动；
+- 独立 userdata 与 CoW 磁盘层，确保原始 GSI 只读且每个 Guest 实例状态分离。
+
+**A2 的执行后端是可插拔的，必须区分：**
+
+1. **硬件辅助后端**：目标设备确实开放且应用获准使用 AVF/KVM 时，使用受支持的 VMM/接口执行 Guest Kernel。Shizuku Shell 权限本身不保证能访问 `/dev/kvm`、AVF 私有服务或 EL2。
+2. **内置软件执行后端（非 QEMU 实现）**：如果产品要求不依赖宿主 KVM/AVF，则必须内置自己的 CPU 模拟/动态二进制翻译、SoftMMU、异常/中断和虚拟设备实现。可以是项目自研引擎或其他非 QEMU 实现；“不使用 QEMU”不等于“不需要 CPU 模拟器”。
+3. **QEMU TCG 后端**：属于路线 B 的明确实现选项，也可以作为 A2 的可选执行插件复用，但项目不能把 QEMU 依赖隐去或将其描述为无 QEMU 引擎。
+
+A2 与 A1 共用 ROM/GSI 导入、分区解析、镜像校验、Guest profile、CoW、日志、权限代理和设备桥接 API；但 A2 不复用 A1 的用户态 Binder 模拟来启动 Guest Kernel。两者的 Binder 角色不同：A1 是有限的用户态 IPC/Binder 兼容层，A2 是 Guest Kernel 内真实 Binder 驱动。
+
+**完整 GSI 启动流水线：**
+
+```text
+ROM/GSI import
+  → archive/sparse/payload/super 解包与分区识别
+  → system/vendor/product/system_ext + boot/vendor_boot/init_boot/vbmeta 关联
+  → 文件系统与 AVB 元数据分析
+  → 选择匹配的 Guest Kernel + DTB + ramdisk + virtual-device profile
+  → 创建只读 backing images + 独立 userdata/CoW overlay
+  → 初始化 Guest RAM / vCPU / interrupt / timer / virtio devices
+  → 加载 Kernel + DTB + ramdisk + bootconfig/cmdline
+  → Guest Kernel early boot
+  → first-stage init / fstab / logical partitions
+  → second-stage init / SELinux / property service
+  → servicemanager / hwservicemanager / vndservicemanager
+  → zygote / system_server / SurfaceFlinger / HAL services
+  → Android Guest READY
+```
+
+启动阶段必须逐项记录串口日志、panic、挂载结果、Binder 驱动状态、服务启动状态和超时原因。`system.img` 单独存在不足以证明能够启动；Guest Kernel、ramdisk、vendor、DTB、内核配置和虚拟设备必须形成匹配组合。
 
 ### 3.2 Binder 兼容层的真实边界
 
@@ -507,9 +550,10 @@ tests/
 
 ## 最终架构原则
 
-1. 路线 A 是共享 Host Kernel 的用户态容器，不是完整 Android VM。
-2. 路线 B 是 TCG 软件仿真 + 独立 Guest Kernel，能提供更完整的系统边界，但成本更高。
+1. 路线 A 包含 A1 共享 Host Kernel 容器和 A2 内置独立 Guest Kernel Runtime 两种执行形态；A1 不是完整 Android VM，A2 必须有真实 VMM/CPU 执行与虚拟设备能力。
+2. 路线 B 是 QEMU TCG 软件仿真 + 独立 Guest Kernel，是明确的纯用户态实现路径；A2 可采用非 QEMU 的自研/替代执行后端，也可在明确标注依赖时复用 TCG。
 3. Binder 用户态代理必须实现真实协议语义；socket FD 本身不是 Binder 驱动。
 4. Shizuku 是用户授权的 Shell 权限桥，不是漏洞提权或 Root 替代品。
 5. Hook 只用于自有/授权进程的兼容层，不绕过宿主安全边界。
 6. 所有能力按真实探测结果启用；不支持时明确报告，不伪造成功。
+7. 用户态 Binder/容器方案必须同时规划共享内核 A1 与独立内核 A2；不得将 Binder 模拟本身描述为 Guest Kernel 执行引擎。
