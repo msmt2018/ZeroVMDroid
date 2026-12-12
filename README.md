@@ -6,7 +6,7 @@
 
 ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。优先复用设备已经开放的硬件虚拟化能力；不具备虚拟化能力时，研究受限的用户态兼容运行模式。项目不以 QEMU 作为运行时基础，也不把“Hook 宿主系统并绕过其安全边界”作为虚拟化成立的前提。
 
-**重要技术边界：GSI 通常不是包含完整虚拟化平台的自启动镜像。** GSI 主要提供通用 Android 系统分区内容；Guest Kernel、启动 ramdisk、设备树、虚拟设备、Hypervisor 和 VMM 属于不同层次。不能因为一个 GSI 的 Android 版本较新，就推断它自带 KVM、pKVM 或可直接运行的虚拟机内核。ZeroVMDroid 必须解析镜像实际内容和宿主设备能力，再决定运行路径。
+**本项目需要识别 GSI 内置的 AVF 用户空间栈，但不能把它与可独立工作的 Hypervisor 混为一谈。** 某些 Android 13+ AOSP 产品配置可以把 `com.android.virt` APEX、`virtualizationservice`、`crosvm`、`vm` 工具和 Microdroid 工件编入系统镜像；GSI 是否实际包含、启用并能运行这些组件，必须检查镜像内容与产品配置，不能只按 Android 版本推断。pKVM 则由匹配的 GKI/内核构建并在设备启动链的 EL2 阶段初始化；`pvmfw`、Bootloader 信任链、固件、CPU 虚拟化扩展和设备策略也参与其中。因此，system.img 中存在 AVF 用户空间组件，不代表它单独携带可在任意宿主上工作的 pKVM，也不代表 L1 Guest 自动拥有创建 L2 VM 的能力。
 
 ## 目录
 
@@ -59,18 +59,19 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 | GKI | Android 内核分发架构 | 通用内核核心与模块接口体系 | 是一种内核构建/分发形态，不是 Hypervisor |
 | KVM | Host 内核虚拟化接口 | 在 CPU/平台支持时提供硬件辅助虚拟化 | 不是 Android GSI 的组成部分 |
 | pKVM | EL2 Hypervisor 能力 | 为受保护虚拟机提供更强隔离 | 不是普通应用可自行创建的用户态组件 |
-| AVF | Android 虚拟化框架 | 管理 pVM、VM 生命周期及配套服务 | 不是 GSI 自带内核 |
+| AVF | Android 虚拟化框架 | `com.android.virt` APEX、VirtualizationService、API、crosvm、vm 工具及 Microdroid 支持组件 | 可作为系统镜像的一部分交付；是否存在/启用须检查产品构建 |
 | VMM（例如 crosvm） | Host 用户空间 | 创建 vCPU、分配内存、提供虚拟设备后端 | 否 |
 | User-space Container | Host 用户空间 | 复用宿主内核运行隔离/适配后的 Guest 用户态组件 | 否 |
 | Library Shimming | 进程 ABI 边界 | 为 Guest 进程提供兼容库、符号映射和调用代理 | 否 |
 
 ### 2.1 关键纠正：GSI 不等于完整 VM 镜像
 
-Android GSI 是基于 AOSP 构建的通用系统镜像，主要解决 Treble 设备上的 system/vendor 接口兼容。GSI 通常需要与目标设备的 vendor 实现及 VINTF 契约配合。完整虚拟机启动还需要 Guest Kernel、ramdisk、设备模型和启动参数。
+Android GSI 是基于 AOSP 构建的通用系统镜像，主要解决 Treble 设备上的 system/vendor 接口兼容。某些 GSI 产品构建可以包含 AVF 的系统侧组件（例如 `com.android.virt` APEX），这正是 ZeroVMDroid 要扫描和复用的 ROM 内置能力。与此同时，完整 VM 启动还需要可工作的 Guest Kernel、ramdisk、设备模型和启动参数；AVF APEX 不是 Hypervisor 本身。pKVM 属于 GKI/内核启动链的一部分，并依赖 EL2、Bootloader、固件与平台实现。
 
 因此，ZeroVMDroid 的镜像导入器必须分别识别：
 
 - system / system_ext / product / vendor / odm；
+- `com.android.virt` APEX、`virtualizationservice`、`vm`、crosvm、Microdroid 相关二进制/配置/测试组件；
 - boot / init_boot / vendor_boot / vendor_dlkm / odm_dlkm；
 - vbmeta / vbmeta_system / dtbo / vendor image；
 - super.img 中的 logical partitions；
@@ -145,7 +146,7 @@ Android GSI 是基于 AOSP 构建的通用系统镜像，主要解决 Treble 设
 | Android 10 | system-as-root 和动态分区架构成为重要变化 | Android 10 本身不意味着 AVF/pKVM 或 GSI 自带虚拟化 | 解析 dynamic partitions、boot/ramdisk；后端按设备能力决定 |
 | Android 11 | GKI、vendor_boot 等架构在新设备上逐步采用 | GKI 是内核模块/接口架构，不等于 VM 可用 | 识别 boot header、vendor_boot、KMI 和模块依赖 |
 | Android 12 | 新设备中 GKI 5.10+ 要求进一步明确；boot header v4 等 | 仍不能只凭 Android 12 推断 AVF 可用 | 加强 GKI/模块/VINTF 兼容性检查 |
-| Android 13+ | AVF/pKVM 在符合条件的 ARM64 设备上出现并逐步扩展；init_boot 成为新设备启动布局的一部分 | 只有平台实现、硬件、固件、内核和系统服务都满足时才可用 | 探测 AVF 服务与设备能力；优先尝试受支持的 VM 接口 |
+| Android 13+ | AOSP 提供 AVF 参考实现；产品可将 `com.android.virt` APEX 纳入 system image；pKVM 需要相应 GKI/内核与设备启动链 | 不能仅凭版本或 GSI 标签判定；官方 AVF 参考实现以 ARM64 为主，x86_64 主要用于非受保护 VM 测试 | 扫描 APEX/服务/工具/Microdroid 工件，并分别检测 Host pKVM 与 L1→L2 能力 |
 | Android 14–新版本 | AVF 能力与设备实现持续演进，功能受具体产品配置约束 | 不能推断所有机型开放相同能力 | 运行时探测、按能力配置后端，不按版本硬编码 |
 
 ### 4.1 Android 7–9 的“虚拟化核心”问题
@@ -165,7 +166,7 @@ Android 7–9 并不存在一个可以普遍依赖、由 GSI 自动携带的分�
 
 ### 4.2 Android 10+ 的关键区别
 
-Android 10 的重要变化包括 system-as-root 和动态分区等镜像/启动架构变化，不是“GSI 自带 Hypervisor”。Android 11 起 GKI 和 vendor_boot 体系逐步成为新设备内核交付方式；Android 12 对新设备 GKI 要求进一步加强；Android 13 新设备的 generic ramdisk 转移到 init_boot。AVF/pKVM 则是独立的虚拟化框架和 Hypervisor 能力，不能与 GSI、GKI 混为一谈。
+Android 10 的重要变化包括 system-as-root 和动态分区等镜像/启动架构变化。Android 13 起 AOSP 提供 AVF 参考实现，并允许产品把 `com.android.virt` APEX 纳入系统镜像；但这不意味着所有 Android 13+ GSI 都启用了 AVF，更不意味着任意 L1 Guest 都能嵌套启动 L2。GKI 与 pKVM 的内核实现、Bootloader/EL2 初始化、pvmfw 和硬件能力必须配套。
 
 ## 5. GSI / ROM 镜像解析与处理流程
 
@@ -273,6 +274,130 @@ Android 10 的重要变化包括 system-as-root 和动态分区等镜像/启动�
 - 资源配额、生命周期和崩溃隔离。
 
 Android 普通应用沙箱通常无法任意创建完整 Linux namespace、挂载命名空间、修改 cgroup 或使用特权 mount。实现必须以 Android 实际授予的权限为边界。没有相应权限时，采用应用私有目录、进程级代理和受限运行环境，不得声称具备完整 Linux 容器隔离。
+
+
+### 6.4 ROM 内置 AVF 与 L1 → L2 嵌套虚拟化（本项目重点研究方向）
+
+本项目把“AVF-in-ROM”定义为独立检测与运行路径：导入 Android GSI/ROM 后，先确认该系统镜像是否实际包含 AVF 用户空间组件，再判断它作为 L1 Guest 运行时是否具备启动 L2 的条件。
+
+**需要分别识别的层次：**
+
+| 层次 | 关键对象 | 来源/职责 |
+|---|---|---|
+| L0 / 物理设备 | ARM64 EL2、固件、Bootloader、Host Kernel、pKVM | 提供真正的硬件虚拟化与隔离基础 |
+| L0 VMM / Host Android | AVF Host、VirtualizationService、crosvm 或其他 VMM | 创建并管理 L1 VM；分配 vCPU、内存和虚拟设备 |
+| L1 Guest Kernel | Guest GKI/内核、KVM 驱动及相关配置 | L1 内核是否能再次充当 Hypervisor，决定能否创建 L2 |
+| L1 Guest Android userspace | `com.android.virt` APEX、VirtualizationService、`vm`、crosvm、Microdroid 管理组件 | 提供 Android 侧 AVF API、VM 生命周期和 Guest 管理逻辑 |
+| L2 Guest | Microdroid 或其他受支持 Guest 工件 | 由 L1 的 VMM/Hypervisor 路径启动 |
+
+**关键区别：AVF userspace 存在 ≠ pKVM 已在 L1 可用 ≠ Nested Virtualization 可用。**
+
+- `com.android.virt` 是 AVF 的 APEX 交付形态，包含/提供系统侧虚拟化服务与工具；它可以出现在 Android system image 中。
+- pKVM 是与内核紧密集成的 Hypervisor 实现。AOSP 架构说明其在启动时由 Bootloader 将内核带入 EL2，随后内核降权至 EL1，而 pKVM 继续运行于 EL2。
+- pVM firmware（`pvmfw`）来自设备启动分区/固件链，不应假定只靠解包 system.img 就能得到可用的受保护 VM 信任链。
+- L1 Guest 即使有 `vm` 命令和 AVF APEX，也只有在外层 VMM 透传/暴露虚拟化扩展、L1 内核具备可用的嵌套虚拟化实现、相关设备节点/接口和策略允许时，才可能启动 L2。
+- “Microdroid 能在普通非受保护 VM 中运行”与“L1 能启动受保护 pVM”是两种不同能力；不得把前者当作 pKVM 嵌套能力证明。
+
+**官方已知边界：** AOSP AVF 架构文档当前说明参考实现以 ARM64 为支持目标；x86_64 是非受保护 VM 的测试用途。AOSP AVF 入门文档还明确指出其示例在 Cuttlefish 上运行，并且 Cuttlefish 不支持 protected VM（仅支持 non-protected VM）。因此不能把“在 Cuttlefish 启动 AVF/Microdroid”直接等同于“Cuttlefish 已验证 pKVM protected nested virtualization”。实际支持范围应以目标分支、设备配置和运行测试为准。
+
+#### AVF ROM 静态扫描
+
+ROM Analyzer 增加 `AvfImageInspector`，扫描并记录：
+
+- APEX：`com.android.virt` 是否存在、版本、签名/安装状态、manifest 与依赖；
+- 服务：VirtualizationService 相关 init rc、service declaration、VINTF 声明和权限配置；
+- 工具：`/apex/com.android.virt/bin/vm`、crosvm、相关 helper binaries 是否存在；
+- Microdroid：boot/system/vendor/instance 镜像模板、配置、manifest、AVB 公钥/签名工件；
+- Kernel：Guest boot image 中的 kernel release、config、KVM/pKVM 相关配置、模块和符号线索；
+- Firmware：是否提供 pvmfw 工件；标记其是否来自真实设备启动链，而不是误把 system 分区文件当作可替代固件；
+- ABI：ARM64 / x86_64、ELF class、动态依赖和 APEX ABI；
+- Runtime policy：VM 管理权限、SELinux policy、服务可见性和构建变体线索。
+
+静态扫描结果只能给出“存在/缺失/疑似配置”，不能单独证明硬件虚拟化可用。最终结果必须由运行时探测和启动测试确认。
+
+#### L1 → L2 能力验证状态机
+
+```text
+ROM imported
+   |
+   v
+AVF APEX + service + vm tool detected?
+   | no
+   +--> AVF_NOT_BUNDLED
+   |
+  yes
+   |
+   v
+Guest kernel has usable KVM/nested-virt support?
+   | no
+   +--> AVF_USERSpace_ONLY
+   |
+  yes
+   |
+   v
+Outer VMM exposes required virtualization extensions?
+   | no
+   +--> NESTED_VIRT_NOT_EXPOSED
+   |
+  yes
+   |
+   v
+L1 can open virtualization backend and create VM?
+   | no
+   +--> PERMISSION_OR_BACKEND_BLOCKED
+   |
+  yes
+   |
+   v
+Launch unprotected Microdroid test VM
+   |
+   +--> PASS: L1_L2_UNPROTECTED
+   |
+   v
+Protected VM prerequisites independently verified?
+   | no
+   +--> PROTECTED_VM_UNAVAILABLE
+   |
+  yes
+   |
+   v
+Run platform-supported protected VM test
+   |
+   +--> PASS: L1_L2_PROTECTED (only with verified platform support)
+```
+
+不要只通过检查 `/apex/com.android.virt/bin/vm` 文件存在就判定成功。命令行工具能否执行、调用权限、service 可用性、Guest kernel 能否访问虚拟化后端、外层 VMM 是否暴露 nested virtualization，必须分别验证。
+
+### 6.5 双引擎执行模型：Shell/AVF 透传与纯用户态模拟
+
+ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同一种虚拟化：
+
+| 维度 | Engine A：Host AVF / Shell-assisted | Engine B：Pure user-space emulation |
+|---|---|---|
+| 执行位置 | 宿主 Android 提供的 AVF/KVM 后端 | ZeroVMDroid 自身进程内的用户态执行引擎 |
+| 权限 | 普通 App API 优先；可选 Shizuku/ADB shell 辅助诊断或执行被授权操作 | 普通 App 沙箱 |
+| CPU | 硬件虚拟化，前提是设备和平台开放 | DBT/解释执行 + SoftMMU |
+| Guest Kernel | 独立 Guest Kernel | 由模拟器执行 Guest 指令；不是宿主内核中的真实 Guest Kernel |
+| 适用场景 | AVF 可用、Guest 工件匹配的设备 | 没有可用 KVM/AVF 时的兼容性实验和有限系统启动 |
+| 性能 | 通常优于纯软件模拟，受设备后端和设备模型影响 | CPU/内存开销显著更高，图形和 I/O 需专门加速 |
+| 关键限制 | Shell UID 2000 / Shizuku 不等于 Root，也不保证拥有 AVF 管理权限、`/dev/kvm` 访问权或 SELinux 放行 | 不能靠 DBT 自动获得宿主硬件、内核驱动、EL2、真实 Binder/HAL 或可信 pKVM 能力 |
+
+**Engine A 实施原则**
+
+1. 优先调用系统公开且应用获准使用的 AVF API。
+2. 对设备能力、AVF 服务、VM 管理权限、KVM backend、pVM 支持状态逐项探测。
+3. Shizuku/无线调试只作为用户明确授权的辅助通道；它提供的是受限 shell 身份，不是 Root，也不能自动绕过 SELinux、signature permission 或服务端授权。
+4. 不假设能够任意接管系统 `virtualizationservice` 或重写系统 crosvm 参数；优先使用受支持 API/命令和独立 VM 配置。
+5. L1 Guest 内的 AVF 能力必须单独测试。Host AVF 可用不代表 L1 具有 nested virtualization。
+
+**Engine B 实施原则**
+
+1. 使用用户态 VMM/CPU 模拟器执行 Guest 指令，采用 DBT + SoftMMU 或解释执行；CPU 指令翻译和 Guest 设备模型是两个不同子系统。
+2. Guest EL1/特权指令由模拟 CPU/虚拟机执行引擎处理，不是把特权指令“翻译成 EL0 指令”就能等价获得硬件 EL1/EL2。
+3. 不同 ISA 的 Guest 需要完整的指令语义、异常、内存模型、原子操作、MMU/TLB 和设备中断模拟。
+4. Guest 图形优先采用可维护的 virtio-gpu/gfxstream 或软件渲染方案；ANGLE 是 Host 图形 API 翻译层，不会自动把任意 Guest GPU 驱动变成可用的虚拟 GPU。
+5. 本项目当前不把 QEMU 作为运行时依赖。TCG 可作为 DBT 设计对照，但若维持无 QEMU 原则，应选定独立、许可兼容且可在 Android NDK 构建的执行引擎，并完成技术验证。
+6. Engine B 的“全机型兼容”只代表不依赖硬件 KVM 的设计目标，不代表所有手机都能流畅启动完整 Android。必须根据 ISA、内存、图形和设备模型能力给出支持等级。
 
 ### 6.3 Compatibility / Analysis Mode：兼容与分析模式
 
@@ -534,6 +659,8 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 
 - [Android Virtualization Framework overview](https://source.android.com/docs/core/virtualization) — AVF 的定位、组件和适用平台。
 - [AVF architecture](https://source.android.com/docs/core/virtualization/architecture) — pKVM、EL2、VMM 和虚拟机架构。
+- [Try AVF](https://source.android.com/docs/core/virtualization/tryavf) — 将 `com.android.virt` APEX 纳入系统镜像并验证 pKVM 的官方步骤。
+- [AVF AOSP source](https://android.googlesource.com/platform/packages/modules/Virtualization/) — VirtualizationService、crosvm、vm 工具、Microdroid 与测试代码。
 - [Generic Kernel Image (GKI)](https://source.android.com/docs/core/architecture/kernel/generic-kernel-image) — GKI、ACK、KMI 与 vendor modules。
 - [Kernel overview](https://source.android.com/docs/core/architecture/kernel) — Android Kernel、ACK 与 GKI 的关系。
 - [Partitions overview](https://source.android.com/docs/core/architecture/partitions) — system/vendor 分区、动态分区和镜像布局。
@@ -548,7 +675,7 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 ## 项目原则
 
 1. **先验证硬件和平台能力，再选择虚拟化路径。**
-2. **GSI 是系统分区工件，不是自动包含 Hypervisor 的完整虚拟机。**
+2. **GSI 可以包含 AVF 用户空间组件；但 pKVM、pvmfw、EL2 与 nested virtualization 仍依赖匹配的内核、启动链、固件和外层 VMM。**
 3. **完整 VM 必须有 Guest Kernel、启动链和虚拟设备；用户态容器共享 Host Kernel。**
 4. **免 Root 是权限约束，不是绕过宿主安全机制的技术承诺。**
 5. **优先实现可验证的镜像解析、能力检测和 VM 后端；再扩展用户态兼容与指令转译。**
