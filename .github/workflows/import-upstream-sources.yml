@@ -100,7 +100,8 @@ jobs:
               fi
             done < <(find "$dst" -type f -not -path '*/.git/*' -print0)
 
-            git add -A -- "$dst" .gitattributes
+            git add -A -- "$dst"
+            if [[ -f .gitattributes ]]; then git add .gitattributes; fi
             git diff --cached --check
             if git diff --cached --quiet; then
               echo "No source changes for $name."
