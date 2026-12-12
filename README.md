@@ -4,7 +4,7 @@
 
 > 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / AVF / crosvm，在设备支持时启用）。
 
-ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。优先复用设备已经开放的硬件虚拟化能力；不具备虚拟化能力时，研究受限的用户态兼容运行模式。项目不以 QEMU 作为运行时基础，也不把“Hook 宿主系统并绕过其安全边界”作为虚拟化成立的前提。
+ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。除设备已开放的原生虚拟化能力外，项目明确研究两种互补的免 Root 后端：用户态 Binder/IPC 兼容与容器隔离（无 QEMU、共享宿主内核），以及 QEMU TCG + 独立 Guest Kernel（软件模拟完整虚拟硬件）。两者的系统完整度、性能和隔离边界不同，不能混称为同一种虚拟机。项目不把利用系统漏洞提权或 Hook 宿主系统并绕过安全边界作为成立前提。
 
 **本项目需要识别 GSI 内置的 AVF 用户空间栈，但不能把它与可独立工作的 Hypervisor 混为一谈。** 某些 Android 13+ AOSP 产品配置可以把 `com.android.virt` APEX、`virtualizationservice`、`crosvm`、`vm` 工具和 Microdroid 工件编入系统镜像；GSI 是否实际包含、启用并能运行这些组件，必须检查镜像内容与产品配置，不能只按 Android 版本推断。pKVM 则由匹配的 GKI/内核构建并在设备启动链的 EL2 阶段初始化；`pvmfw`、Bootloader 信任链、固件、CPU 虚拟化扩展和设备策略也参与其中。因此，system.img 中存在 AVF 用户空间组件，不代表它单独携带可在任意宿主上工作的 pKVM，也不代表 L1 Guest 自动拥有创建 L2 VM 的能力。
 
@@ -25,7 +25,7 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 - [13. 模块划分建议](#13-模块划分建议)
 - [14. 分阶段实施路线](#14-分阶段实施路线)
 - [15. 验收标准](#15-验收标准)
-- [16. 参考资料](#16-参考资料)
+- [16. 参考资料](#16-参考资料)\n- [免 Root 双路线详细设计](docs/architecture/non-root-runtime-backends.md)
 
 ## 1. 项目目标与非目标
 
@@ -37,7 +37,7 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 4. **Guest 系统隔离**：将 Guest 文件系统、属性、进程视图、服务端点、网络配置和生命周期与宿主应用状态分开管理。
 5. **混合兼容**：对同架构代码优先原生执行；仅对不兼容 ABI、指令或系统接口采用翻译/代理。
 6. **可诊断**：每个 ROM 导入和启动阶段输出结构化能力报告、失败原因、资源占用和日志。
-7. **不依赖 QEMU**：虚拟机管理和设备模型采用项目选定的原生/轻量组件；QEMU 不作为项目运行时依赖。
+7. **双路线免 Root 后端**：路线 A 为无 QEMU 的用户态容器与 IPC/Binder 兼容；路线 B 为 QEMU TCG + 独立 Guest Kernel。根据目标系统完整度和设备资源选择，不将容器模式冒充完整 VM。
 
 ### 1.2 非目标与不可承诺事项
 
@@ -368,19 +368,19 @@ Run platform-supported protected VM test
 
 不要只通过检查 `/apex/com.android.virt/bin/vm` 文件存在就判定成功。命令行工具能否执行、调用权限、service 可用性、Guest kernel 能否访问虚拟化后端、外层 VMM 是否暴露 nested virtualization，必须分别验证。
 
-### 6.5 双引擎执行模型：Shell/AVF 透传与纯用户态模拟
+### 6.5 原生虚拟化与两种免 Root 后端的关系
 
 ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同一种虚拟化：
 
-| 维度 | Engine A：Host AVF / Shell-assisted | Engine B：Pure user-space emulation |
+| 维度 | Native AVF/KVM（设备支持时） | 免 Root 路线 A：用户态容器 | 免 Root 路线 B：QEMU TCG |
 |---|---|---|
-| 执行位置 | 宿主 Android 提供的 AVF/KVM 后端 | ZeroVMDroid 自身进程内的用户态执行引擎 |
-| 权限 | 普通 App API 优先；可选 Shizuku/ADB shell 辅助诊断或执行被授权操作 | 普通 App 沙箱 |
-| CPU | 硬件虚拟化，前提是设备和平台开放 | DBT/解释执行 + SoftMMU |
-| Guest Kernel | 独立 Guest Kernel | 由模拟器执行 Guest 指令；不是宿主内核中的真实 Guest Kernel |
-| 适用场景 | AVF 可用、Guest 工件匹配的设备 | 没有可用 KVM/AVF 时的兼容性实验和有限系统启动 |
-| 性能 | 通常优于纯软件模拟，受设备后端和设备模型影响 | CPU/内存开销显著更高，图形和 I/O 需专门加速 |
-| 关键限制 | Shell UID 2000 / Shizuku 不等于 Root，也不保证拥有 AVF 管理权限、`/dev/kvm` 访问权或 SELinux 放行 | 不能靠 DBT 自动获得宿主硬件、内核驱动、EL2、真实 Binder/HAL 或可信 pKVM 能力 |
+| 执行位置 | Host Kernel / 平台 AVF 服务 | Host App 进程，复用 Host Kernel | Host App 的 native runtime，模拟 Guest CPU/设备 |
+| 权限 | 由设备公开 API 和系统授权决定；可选 Shizuku Shell 辅助 | 普通 App 沙箱 | 普通 App 沙箱；不要求 /dev/kvm |
+| CPU | 硬件辅助虚拟化 | Guest 用户态同架构原生执行 | TCG 动态翻译/解释执行 + SoftMMU |
+| Guest Kernel | 独立 Guest Kernel | 无独立 Guest Kernel，共享 Host Kernel | 独立 Guest Kernel 在模拟 CPU 上运行 |
+| 适用场景 | AVF/KVM 可用且权限、工件匹配 | 指定 Android 用户态程序/服务的兼容运行 | 需要独立内核、虚拟设备和更完整 Guest 启动链 |
+| 性能 | 通常优于软件模拟 | 通常较低额外 CPU 开销，但兼容层/服务代理有成本 | 通常明显低于硬件虚拟化，依负载和设备而变化 |
+| 关键限制 | Shell UID 2000 / Shizuku 不等于 Root，也不保证拥有 AVF 管理权限、`/dev/kvm` 访问权或 SELinux 放行 | 不能靠用户态 IPC 模拟补出 Guest Kernel、驱动和完整 HAL | TCG 不提供宿主硬件加速；仍需匹配 Guest Kernel、ramdisk、vendor 和虚拟设备模型 |
 
 **Engine A 实施原则**
 
@@ -396,7 +396,7 @@ ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同�
 2. Guest EL1/特权指令由模拟 CPU/虚拟机执行引擎处理，不是把特权指令“翻译成 EL0 指令”就能等价获得硬件 EL1/EL2。
 3. 不同 ISA 的 Guest 需要完整的指令语义、异常、内存模型、原子操作、MMU/TLB 和设备中断模拟。
 4. Guest 图形优先采用可维护的 virtio-gpu/gfxstream 或软件渲染方案；ANGLE 是 Host 图形 API 翻译层，不会自动把任意 Guest GPU 驱动变成可用的虚拟 GPU。
-5. 本项目当前不把 QEMU 作为运行时依赖。TCG 可作为 DBT 设计对照，但若维持无 QEMU 原则，应选定独立、许可兼容且可在 Android NDK 构建的执行引擎，并完成技术验证。
+5. 路线 B 明确采用 QEMU TCG 作为纯用户态 CPU/系统模拟候选；需验证 Android NDK 构建、目标 machine、VirtIO 设备、图形与存储后端。QEMU TCG 不依赖宿主 KVM，但性能和包体积必须实测。
 6. Engine B 的“全机型兼容”只代表不依赖硬件 KVM 的设计目标，不代表所有手机都能流畅启动完整 Android。必须根据 ISA、内存、图形和设备模型能力给出支持等级。
 
 ### 6.3 Compatibility / Analysis Mode：兼容与分析模式
@@ -410,6 +410,20 @@ ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同�
 - 输出缺失 Guest Kernel、HAL 或虚拟设备的明确原因。
 
 该模式用于开发和诊断，不冒充正在运行的完整 Android VM。
+
+
+### 6.6 免 Root 双路线实施说明
+
+项目的两种免 Root 方案已拆分为独立设计文档，包含 Binder 协议边界、PRoot/ptrace/seccomp/Hook 的适用限制、memfd/ashmem 差异、Guest 启动工件、QEMU TCG/SoftMMU、VirtIO、Shizuku Shell 授权边界、模块目录和分阶段验收：
+
+**[《免 Root 双路线技术方案：用户态 Binder 容器与 QEMU TCG 独立内核》](docs/architecture/non-root-runtime-backends.md)**
+
+核心选型：
+
+- **路线 A — User-space Binder + Container（无 QEMU）**：共享宿主 Linux Kernel，优先做指定用户态程序和服务的兼容运行；不承诺未经修改的完整 GSI 可直接启动。
+- **路线 B — Pure User-space Backend（QEMU TCG + 独立 Guest Kernel）**：由 TCG 模拟 Guest CPU，通过 SoftMMU 和虚拟设备运行独立 Guest Kernel；适合完整系统启动链研究，但性能、内存和图形成本更高。
+- **Shizuku / ADB Shell**：仅作为用户授权的 Host 操作代理。Shell UID 不是 Root；不以系统漏洞提权、绕过 SELinux 或对宿主系统进程实施未授权 Hook 作为产品能力。
+- **Native AVF/KVM**：仍是设备确实支持且应用获准访问时的独立优先路径，不与上述两种免 Root 软件后端混为一谈。
 
 ## 7. 用户态容器与兼容层
 
@@ -608,7 +622,7 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 
 ### Phase 3 — Guest Boot & Virtual Devices
 
-- 选择并集成不依赖 QEMU 的 VMM/平台后端；
+- 路线 B 集成 QEMU TCG，先完成串口启动和最小 VirtIO 设备；路线 A 独立推进用户态容器原型；
 - 准备匹配 Guest Kernel、ramdisk 和 system image；
 - 完成存储、控制台、网络和基础输入输出；
 - 加入启动超时、崩溃恢复和日志采集。
@@ -679,4 +693,4 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 3. **完整 VM 必须有 Guest Kernel、启动链和虚拟设备；用户态容器共享 Host Kernel。**
 4. **免 Root 是权限约束，不是绕过宿主安全机制的技术承诺。**
 5. **优先实现可验证的镜像解析、能力检测和 VM 后端；再扩展用户态兼容与指令转译。**
-6. **不使用 QEMU 作为项目运行时基础。**
+6. **免 Root 后端分为无 QEMU 用户态容器与 QEMU TCG 独立内核两条路线；二者均不得伪造宿主权限或虚拟化能力。**
