@@ -1,6 +1,10 @@
 name: Download and import upstream source trees
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-upstream-sources.yml'
   workflow_dispatch:
     inputs:
       target_branch:
