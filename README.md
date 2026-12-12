@@ -1,2 +1,555 @@
-用户态进程级容器化 + 混合指令转译与库劫持（User-space Container + Hybrid Emulation & Library Shimming）的安卓手机端免root虚拟机
-hook系统底层并拦截
+# ZeroVMDroid
+
+**面向 Android 手机端的免 Root Android 虚拟化与兼容运行时**
+
+> 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / AVF / crosvm，在设备支持时启用）。
+
+ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。优先复用设备已经开放的硬件虚拟化能力；不具备虚拟化能力时，研究受限的用户态兼容运行模式。项目不以 QEMU 作为运行时基础，也不把“Hook 宿主系统并绕过其安全边界”作为虚拟化成立的前提。
+
+**重要技术边界：GSI 通常不是包含完整虚拟化平台的自启动镜像。** GSI 主要提供通用 Android 系统分区内容；Guest Kernel、启动 ramdisk、设备树、虚拟设备、Hypervisor 和 VMM 属于不同层次。不能因为一个 GSI 的 Android 版本较新，就推断它自带 KVM、pKVM 或可直接运行的虚拟机内核。ZeroVMDroid 必须解析镜像实际内容和宿主设备能力，再决定运行路径。
+
+## 目录
+
+- [1. 项目目标与非目标](#1-项目目标与非目标)
+- [2. 核心概念与架构边界](#2-核心概念与架构边界)
+- [3. 总体架构](#3-总体架构)
+- [4. Android 版本与设备能力矩阵](#4-android-版本与设备能力矩阵)
+- [5. GSI / ROM 镜像解析与处理流程](#5-gsi--rom-镜像解析与处理流程)
+- [6. 三类运行后端](#6-三类运行后端)
+- [7. 用户态容器与兼容层](#7-用户态容器与兼容层)
+- [8. 混合指令转译](#8-混合指令转译)
+- [9. Hook、拦截与系统边界](#9-hook拦截与系统边界)
+- [10. 虚拟设备与 Android 框架适配](#10-虚拟设备与-android-框架适配)
+- [11. 安全模型与隔离](#11-安全模型与隔离)
+- [12. 性能、资源与稳定性策略](#12-性能资源与稳定性策略)
+- [13. 模块划分建议](#13-模块划分建议)
+- [14. 分阶段实施路线](#14-分阶段实施路线)
+- [15. 验收标准](#15-验收标准)
+- [16. 参考资料](#16-参考资料)
+
+## 1. 项目目标与非目标
+
+### 1.1 目标
+
+1. **免 Root 导入**：在普通 Android 应用权限范围内导入用户有权使用的 ROM、GSI、OTA 包和分区镜像。
+2. **镜像理解**：识别 Android 启动镜像、动态分区、文件系统、AVB 元数据、Android 版本、CPU ABI、API level、VINTF 和关键系统组件。
+3. **按能力选后端**：优先使用设备真实支持且应用可访问的虚拟化接口；否则明确降级到用户态兼容模式或报告不可运行。
+4. **Guest 系统隔离**：将 Guest 文件系统、属性、进程视图、服务端点、网络配置和生命周期与宿主应用状态分开管理。
+5. **混合兼容**：对同架构代码优先原生执行；仅对不兼容 ABI、指令或系统接口采用翻译/代理。
+6. **可诊断**：每个 ROM 导入和启动阶段输出结构化能力报告、失败原因、资源占用和日志。
+7. **不依赖 QEMU**：虚拟机管理和设备模型采用项目选定的原生/轻量组件；QEMU 不作为项目运行时依赖。
+
+### 1.2 非目标与不可承诺事项
+
+- 不承诺任意 Android 手机都能在免 Root 条件下启动完整 Android Guest。
+- 不承诺任意 GSI 可脱离匹配的 Guest Kernel、ramdisk、HAL 和虚拟设备直接启动。
+- 不承诺用户态 Hook 可以替代 EL2 Hypervisor、KVM 或内核驱动。
+- 不承诺仅靠库劫持即可完整模拟 Android Framework、Binder、HAL、SELinux 和所有硬件服务。
+- 不通过隐藏 Root、伪造设备安全状态、规避应用完整性校验或压制第三方 RASP 来定义虚拟化能力。兼容层只处理 Guest 自身或经授权测试目标的接口适配，不突破宿主 Android 的权限边界。
+
+## 2. 核心概念与架构边界
+
+需要严格区分以下对象：
+
+| 对象 | 所在层 | 职责 | 是否等于虚拟机内核 |
+|---|---|---|---|
+| GSI（system.img 等） | Guest 用户空间/系统分区 | 通用 Android Framework、系统应用和系统库 | 否 |
+| Guest Kernel | Guest 内核态 | 调度、内存、驱动、Binder、文件系统等 | 是 |
+| Guest ramdisk / init | Guest 启动阶段 | first-stage init、挂载分区、加载模块、启动服务 | 否 |
+| GKI | Android 内核分发架构 | 通用内核核心与模块接口体系 | 是一种内核构建/分发形态，不是 Hypervisor |
+| KVM | Host 内核虚拟化接口 | 在 CPU/平台支持时提供硬件辅助虚拟化 | 不是 Android GSI 的组成部分 |
+| pKVM | EL2 Hypervisor 能力 | 为受保护虚拟机提供更强隔离 | 不是普通应用可自行创建的用户态组件 |
+| AVF | Android 虚拟化框架 | 管理 pVM、VM 生命周期及配套服务 | 不是 GSI 自带内核 |
+| VMM（例如 crosvm） | Host 用户空间 | 创建 vCPU、分配内存、提供虚拟设备后端 | 否 |
+| User-space Container | Host 用户空间 | 复用宿主内核运行隔离/适配后的 Guest 用户态组件 | 否 |
+| Library Shimming | 进程 ABI 边界 | 为 Guest 进程提供兼容库、符号映射和调用代理 | 否 |
+
+### 2.1 关键纠正：GSI 不等于完整 VM 镜像
+
+Android GSI 是基于 AOSP 构建的通用系统镜像，主要解决 Treble 设备上的 system/vendor 接口兼容。GSI 通常需要与目标设备的 vendor 实现及 VINTF 契约配合。完整虚拟机启动还需要 Guest Kernel、ramdisk、设备模型和启动参数。
+
+因此，ZeroVMDroid 的镜像导入器必须分别识别：
+
+- system / system_ext / product / vendor / odm；
+- boot / init_boot / vendor_boot / vendor_dlkm / odm_dlkm；
+- vbmeta / vbmeta_system / dtbo / vendor image；
+- super.img 中的 logical partitions；
+- OTA payload、稀疏镜像和压缩封装。
+
+如果输入只有 system GSI，项目应将它视为 Guest 系统分区候选，而不是宣称已经获得可启动 VM。
+
+### 2.2 “抛弃宿主系统”的正确含义
+
+虚拟机可以让 Guest Android 拥有独立的内核、用户空间、根文件系统和虚拟设备视图；但它仍然依赖宿主 Android 提供的应用进程、内存、文件描述符、调度、图形显示、网络和可访问的虚拟化接口。免 Root 应用不能替换或接管宿主内核，也不能在普通权限下自行进入 EL2。
+
+用户态容器模式则共享宿主内核，不能称为完整独立内核虚拟机。产品界面和文档必须明确显示当前运行模式。
+
+## 3. 总体架构
+
+    ┌──────────────────────────────────────────────────────────┐
+    │                  ZeroVMDroid Android App                  │
+    │ Compose UI · ROM Import · VM Profiles · Console · Logs    │
+    └───────────────────────────┬──────────────────────────────┘
+                                │
+    ┌───────────────────────────▼──────────────────────────────┐
+    │                  VM Orchestrator / API                    │
+    │ Lifecycle · Capability Policy · Resource Quota · Events  │
+    └──────────────┬──────────────────────────┬────────────────┘
+                   │                          │
+    ┌──────────────▼─────────────┐  ┌─────────▼────────────────┐
+    │ ROM Image Pipeline        │  │ Host Capability Detector │
+    │ Probe / Unpack / Verify   │  │ ABI / KVM / AVF / RAM     │
+    │ Partition Map / VINTF     │  │ Kernel / SELinux / APIs   │
+    │ Mount / Transform / Cache │  │ Device & Graphics         │
+    └──────────────┬─────────────┘  └─────────┬────────────────┘
+                   │                          │
+    ┌──────────────▼──────────────────────────▼────────────────┐
+    │                    Runtime Backend Router                 │
+    └──────────────┬─────────────────────┬─────────────────────┘
+                   │                     │
+          ┌────────▼────────┐   ┌────────▼─────────┐
+          │ Native VM       │   │ User-space       │
+          │ AVF / KVM       │   │ Container Runtime│
+          │ VMM + Guest     │   │ Host Kernel      │
+          │ Kernel + GSI    │   │ Shared Kernel    │
+          └────────┬────────┘   └────────┬─────────┘
+                   │                     │
+          ┌────────▼─────────────────────▼────────┐
+          │ Guest Compatibility Services          │
+          │ ABI Loader · Library Shims · Syscall  │
+          │ Proxy · Binder/IPC Bridge · Device API│
+          └───────────────────┬───────────────────┘
+                              │
+          ┌───────────────────▼───────────────────┐
+          │ Storage · Graphics · Input · Network  │
+          │ Audio · Clipboard · Sensors · Console │
+          └───────────────────────────────────────┘
+
+### 3.1 启动决策优先级
+
+1. 检测设备 ABI、内核版本、可访问的虚拟化接口、AVF 服务能力和资源上限。
+2. 如果系统公开提供受支持的 AVF/VM 管理能力，且应用权限、设备策略和 Guest 工件满足要求，优先使用该路径。
+3. 如果存在可用的硬件辅助虚拟化后端和合法的 VMM 集成条件，使用原生 VM 路径。
+4. 如果没有 VM 后端，评估 Guest 用户空间是否能在共享宿主内核下运行；只有在系统调用、Bionic、Binder、属性服务、文件系统和 HAL 依赖可满足时，才允许启用容器实验模式。
+5. 如果关键 ABI 或内核能力不兼容，停止启动并给出具体缺失项。不得将失败模式伪装成完整 VM。
+
+## 4. Android 版本与设备能力矩阵
+
+**Android 版本只能作为初筛线索，最终必须以设备实际能力探测为准。** 系统版本、设备首发版本、Linux 内核版本、厂商内核配置、CPU EL2/虚拟化扩展、AVF 服务和应用权限并不等价。
+
+| 宿主系统/设备情况 | 可合理预期的基础能力 | 虚拟化判断 | ZeroVMDroid 策略 |
+|---|---|---|---|
+| Android 5–6 | 旧式分区/启动布局，厂商定制内核差异大 | 不应假设有 GKI、AVF 或可访问 KVM | 以镜像解析、静态分析和有限用户态实验为主 |
+| Android 7–8 | Treble 之前或过渡期设备较多，内核差异显著 | 不应假设存在统一虚拟化接口 | 探测内核/ABI；默认不承诺完整 Guest VM |
+| Android 9 | Treble GSI 生态已存在；system-as-root 取决于设备配置 | Treble/GSI 不代表 KVM/Hypervisor | 支持 GSI 解析和 VINTF 检查；VM 能力单独检测 |
+| Android 10 | system-as-root 和动态分区架构成为重要变化 | Android 10 本身不意味着 AVF/pKVM 或 GSI 自带虚拟化 | 解析 dynamic partitions、boot/ramdisk；后端按设备能力决定 |
+| Android 11 | GKI、vendor_boot 等架构在新设备上逐步采用 | GKI 是内核模块/接口架构，不等于 VM 可用 | 识别 boot header、vendor_boot、KMI 和模块依赖 |
+| Android 12 | 新设备中 GKI 5.10+ 要求进一步明确；boot header v4 等 | 仍不能只凭 Android 12 推断 AVF 可用 | 加强 GKI/模块/VINTF 兼容性检查 |
+| Android 13+ | AVF/pKVM 在符合条件的 ARM64 设备上出现并逐步扩展；init_boot 成为新设备启动布局的一部分 | 只有平台实现、硬件、固件、内核和系统服务都满足时才可用 | 探测 AVF 服务与设备能力；优先尝试受支持的 VM 接口 |
+| Android 14–新版本 | AVF 能力与设备实现持续演进，功能受具体产品配置约束 | 不能推断所有机型开放相同能力 | 运行时探测、按能力配置后端，不按版本硬编码 |
+
+### 4.1 Android 7–9 的“虚拟化核心”问题
+
+Android 7–9 并不存在一个可以普遍依赖、由 GSI 自动携带的分离式虚拟化核心。部分 SoC/设备可能有 ARM 虚拟化扩展、厂商 Hypervisor 或专用虚拟化方案，但这不代表普通应用可以访问，也不代表对应 Guest Android 启动链已经标准化。
+
+对旧设备应分别检查：
+
+- CPU 是否提供硬件虚拟化扩展，固件是否启用；
+- Host Kernel 是否配置并启用相应 KVM/虚拟化能力；
+- /dev/kvm 等接口是否存在且应用进程实际有权访问（存在节点不等于可用）；
+- SELinux、应用沙箱和系统服务是否允许使用；
+- 是否存在可用 VMM、虚拟设备模型和匹配 Guest Kernel；
+- Guest 是否能获得必要的 Binder、图形、存储和网络设备。
+
+若条件不满足，只能进入用户态兼容实验路径，不能将其描述为完整硬件虚拟机。
+
+### 4.2 Android 10+ 的关键区别
+
+Android 10 的重要变化包括 system-as-root 和动态分区等镜像/启动架构变化，不是“GSI 自带 Hypervisor”。Android 11 起 GKI 和 vendor_boot 体系逐步成为新设备内核交付方式；Android 12 对新设备 GKI 要求进一步加强；Android 13 新设备的 generic ramdisk 转移到 init_boot。AVF/pKVM 则是独立的虚拟化框架和 Hypervisor 能力，不能与 GSI、GKI 混为一谈。
+
+## 5. GSI / ROM 镜像解析与处理流程
+
+### 5.1 导入阶段
+
+    Input ROM / GSI / OTA
+            │
+            ▼
+    Format Probe
+            │
+            ├── payload.bin / OTA ZIP
+            ├── super.img / sparse image
+            ├── raw ext4 / EROFS
+            ├── boot / vendor_boot / init_boot
+            └── vbmeta / dtbo / metadata
+            │
+            ▼
+    Safe Extraction (bounded workspace)
+            │
+            ▼
+    Partition Inventory + Metadata
+            │
+            ▼
+    Filesystem & Android Metadata Analysis
+            │
+            ├── build.prop / API level / ABI
+            ├── VINTF manifests & compatibility matrix
+            ├── init rc / fstab / SELinux policy metadata
+            ├── linker namespaces / native libraries
+            └── kernel config / modules / boot header
+            │
+            ▼
+    Compatibility Report + Runtime Profile
+            │
+            ▼
+    Backend Selection → Guest Preparation
+
+### 5.2 镜像格式处理
+
+| 格式/组件 | 处理目标 | 相关上游组件/技术 |
+|---|---|---|
+| Android sparse image | 识别 sparse header、校验块范围、展开为 raw | libsparse |
+| super.img / logical partitions | 读取 LP metadata，枚举并提取逻辑分区 | Android partition tools / liblp |
+| OTA payload.bin | 读取 payload manifest、分区操作与数据块 | update_engine 相关格式 |
+| boot.img | 解析 boot header、kernel、ramdisk、cmdline | mkbootimg / unpack_bootimg |
+| vendor_boot.img | 解析 vendor ramdisk fragments 与模块表 | Android boot image v4 |
+| init_boot.img | 提取 generic ramdisk | Android 13+ 常见启动布局 |
+| vbmeta | 解析 AVB descriptors、链式 vbmeta 和哈希/签名元数据 | AVB |
+| ext4 / EROFS | 只读检查、文件清单、受控提取 | e2fsprogs / erofs-utils |
+| dtb / dtbo | 解析硬件描述和 overlay 元数据 | dtc |
+| 压缩数据 | 识别格式、限制解压比和总展开量 | lz4 / zstd / xz |
+
+### 5.3 镜像处理原则
+
+- 原始输入只读保存；所有修改在独立工作副本执行。
+- 在解包前校验长度、偏移、块数、整数溢出和压缩展开上限。
+- 对未知文件系统或损坏镜像采取失败关闭，不猜测偏移继续解析。
+- 保留原始 AVB/vbmeta 元数据和校验结果；任何变更都必须记录输入/输出哈希及变更清单。
+- 不把关闭 Verified Boot、删除校验或伪造签名作为默认“兼容修复”。
+- 解析结果生成机器可读 manifest，便于复现、差异比较和回归测试。
+- 分区挂载/提取优先采用只读、沙箱化工具，避免把 ROM 中的脚本当作可信宿主命令执行。
+
+### 5.4 兼容性报告
+
+每个导入工件生成报告，至少包含：
+
+- 镜像格式、大小、SHA-256、来源和导入时间；
+- Android release、SDK/API level、CPU ABI、系统指纹；
+- 分区清单、文件系统类型、动态分区布局；
+- boot header、kernel release、ramdisk 类型和模块清单；
+- VINTF manifest 与 compatibility matrix 检查结果；
+- AVB 元数据状态和签名链信息；
+- Guest Kernel 是否存在、是否与目标虚拟设备匹配；
+- 宿主能力匹配结果、可选后端和阻断原因；
+- 预计内存、磁盘、CPU 和图形需求。
+
+## 6. 三类运行后端
+
+### 6.1 Native VM：硬件辅助虚拟机
+
+这是最接近“独立 Android Guest”的路径。Guest 使用独立内核和用户空间，通过虚拟 CPU、内存和设备模型运行。
+
+组成：
+
+- Host 提供的受支持虚拟化接口（KVM/AVF 等，具体取决于设备）；
+- VMM 管理 vCPU、Guest memory 和虚拟设备；
+- Guest Kernel + ramdisk + GSI/system/vendor 组合；
+- virtio 或平台定义的虚拟块设备、网络、控制台、输入和图形设备；
+- VM 生命周期、快照/停止、资源限制和错误恢复。
+
+**免 Root 限制：** 普通 APK 不能自行加载内核模块、启用 EL2、修改宿主内核配置或绕过 SELinux。AVF/KVM 是否可用必须通过公开接口和实际权限验证。若设备只允许系统组件或特权服务访问，普通应用不能假定可直接调用。
+
+### 6.2 User-space Container：共享宿主内核
+
+容器模式不是完整虚拟机。它将可兼容的 Guest 用户态文件系统放入独立目录树/进程环境中，但进程仍运行在宿主 Linux Kernel 上。
+
+可研究的隔离/适配要素：
+
+- 独立 rootfs 视图和只读系统层；
+- 私有临时目录、数据目录、缓存和进程状态；
+- 文件描述符与 Unix socket 的受控代理；
+- 进程启动器、ELF loader 和动态库搜索路径；
+- 受限的 syscall/API 适配；
+- 用户态网络栈或受控网络代理；
+- 资源配额、生命周期和崩溃隔离。
+
+Android 普通应用沙箱通常无法任意创建完整 Linux namespace、挂载命名空间、修改 cgroup 或使用特权 mount。实现必须以 Android 实际授予的权限为边界。没有相应权限时，采用应用私有目录、进程级代理和受限运行环境，不得声称具备完整 Linux 容器隔离。
+
+### 6.3 Compatibility / Analysis Mode：兼容与分析模式
+
+当 Guest 缺少内核或无法满足虚拟机启动条件时，提供不执行完整系统启动的模式：
+
+- 静态解析系统库、Framework 组件和 APK；
+- 检查 ELF、动态链接依赖、符号版本和 ABI；
+- 分析 init 配置、VINTF、属性和服务声明；
+- 对可安全加载的用户态组件做隔离测试；
+- 输出缺失 Guest Kernel、HAL 或虚拟设备的明确原因。
+
+该模式用于开发和诊断，不冒充正在运行的完整 Android VM。
+
+## 7. 用户态容器与兼容层
+
+### 7.1 Process Runtime
+
+每个 Guest profile 具有独立配置：
+
+- rootfs/system tree；
+- data、cache、tmp 和日志目录；
+- ABI、环境变量、属性视图；
+- 进程白名单/启动入口；
+- 文件访问策略；
+- 网络代理配置；
+- CPU、内存、文件大小和进程数限制；
+- 进程树、退出码和崩溃信息。
+
+### 7.2 Library Shimming
+
+Library Shimming 用于解决明确的用户态 ABI 不匹配，不是对整个 Android 系统的万能替代。
+
+建议按层实现：
+
+1. **ELF/ABI 检测**：识别 ELF class、machine、动态段、依赖库、符号版本和 relocation 类型。
+2. **Loader 策略**：为目标进程提供隔离的库搜索路径和受控加载入口。
+3. **符号适配**：仅对已定义的兼容 API 做 wrapper、参数转换和返回值转换。
+4. **系统服务代理**：将受支持的 Guest API 请求转成宿主应用有权执行的操作。
+5. **缺失能力报告**：遇到 Binder/HAL/SELinux/内核接口不可模拟时明确拒绝或降级。
+
+不要把宿主私有系统库直接复制进 Guest 并假定 ABI 稳定。Android linker namespace、Bionic、VNDK、系统库版本和 vendor ABI 都会影响兼容性。
+
+### 7.3 Syscall Compatibility
+
+用户态 syscall 代理仅适用于受控进程和明确的兼容目标。它无法把一个依赖不同内核配置、驱动、Binder 内核接口或特权能力的完整 Android 系统变成可运行系统。对于无法在应用沙箱中合法完成的操作，应由 VM 后端承担，或报告不支持。
+
+## 8. 混合指令转译
+
+混合转译的目标是避免“所有代码都解释执行”的性能损失：
+
+- Guest 与 Host ISA 一致且 ABI 兼容：优先原生执行；
+- ISA 相同但用户态 ABI 不同：使用 loader、libc/Bionic 兼容层和 API shims；
+- 少量不兼容指令/运行时调用：使用定向翻译或 thunk；
+- 不同 ISA 的用户态二进制：只有在存在可靠的动态二进制翻译器时才启用；
+- Guest Kernel、特权指令和硬件驱动：不能靠普通用户态指令翻译器替代，必须由匹配的 VM/内核方案提供。
+
+建议分离以下组件：
+
+| 组件 | 职责 |
+|---|---|
+| ISA Detector | 检查 Host/Guest ISA 与特性集合 |
+| ELF Loader | 装载和验证目标 ELF |
+| ABI Mapper | 映射调用约定、结构体布局和数据类型 |
+| Translation Dispatcher | 将可翻译的执行片段派发到翻译后端 |
+| Native Fast Path | 兼容时直接执行 |
+| Syscall/API Bridge | 代理受支持的系统调用/API |
+| Translation Cache | 缓存经过验证的翻译结果并绑定版本/哈希 |
+| Diagnostics | 记录未支持指令、符号和 ABI 错误 |
+
+首个可交付版本应先完成同架构 Guest 用户态的 ELF/依赖分析和 API 兼容层，不要一开始承诺跨架构完整 Android 系统转译。
+
+## 9. Hook、拦截与系统边界
+
+项目中“Hook/拦截”应定义为可审计的兼容性机制，而不是任意控制宿主系统。
+
+允许的工程边界：
+
+- 在 ZeroVMDroid 自己创建和管理的进程内，对明确的动态库接口做兼容包装；
+- 对自己拥有的文件描述符、IPC 通道和虚拟设备后端做代理；
+- 在应用公开 API 范围内提供存储、网络、剪贴板、输入等桥接；
+- 在自建 Guest VM 中实现虚拟设备和 Guest 内部接口；
+- 通过结构化策略控制 Guest 可访问的宿主资源。
+
+不应作为设计前提：
+
+- 从普通 APK 注入或修改其他应用进程；
+- 通过隐藏、篡改或绕过宿主 SELinux/权限策略获得特权；
+- Hook 宿主内核、修改内核代码或假设能加载未经授权的内核模块；
+- 伪造设备完整性、签名校验或安全状态；
+- 将拦截第三方安全检测、RASP 或认证逻辑作为兼容性成功标准。
+
+**关键结论：** 用户态 Hook 只能改变它有权控制的进程/接口行为，不能替代 Hypervisor，也不能获得宿主内核没有授予的权限。完整 Guest Kernel 必须由真实 VM 后端运行。
+
+## 10. 虚拟设备与 Android 框架适配
+
+Android Guest 启动不只是“把 system.img 挂载起来”。Guest Framework 需要可用的内核接口和设备服务。
+
+| 子系统 | VM 后端/容器模式的适配方向 |
+|---|---|
+| Block Storage | 虚拟块设备、只读基础镜像、可写 overlay/data 镜像 |
+| Console | Guest 串口/控制台、启动日志和崩溃信息 |
+| Network | 虚拟网卡、NAT/代理、端口映射和网络隔离 |
+| Graphics | 虚拟 GPU/软件渲染/宿主图形 API 桥接；能力按设备验证 |
+| Input | 虚拟触摸、键盘、鼠标和旋转事件 |
+| Audio | 受控音频输入输出代理 |
+| Binder | Guest 内部 Binder 由 Guest Kernel 支持；跨 Host/Guest IPC 使用明确协议桥接 |
+| Sensors | 通过授权的宿主传感器 API 代理，提供可配置的虚拟传感器 |
+| Camera | 通过 Camera API 代理或明确标记不支持 |
+| Power / Battery | 提供 Guest 可见的虚拟电源状态 |
+| Clipboard / Share | 显式用户授权的数据通道 |
+
+容器模式无法仅凭复制 /system 分区就自然获得独立 Binder 驱动、HAL 服务和硬件设备。对不支持的服务必须提供能力占位/禁用策略，而不是无限制地转发宿主系统服务。
+
+## 11. 安全模型与隔离
+
+- **最小权限**：宿主应用只请求实现功能所必需的权限；不要求 Root。
+- **工件隔离**：ROM 解包和解析在独立工作目录完成，限制文件数、解压比、总容量、路径深度和符号链接。
+- **路径安全**：防止 Zip Slip、路径穿越、硬链接/符号链接逃逸和覆盖应用数据。
+- **输入不可信**：ROM 中的 init 脚本、二进制、属性文件和配置仅作为数据分析，不在 Host 上执行。
+- **资源限制**：设置最大 Guest 内存、CPU 时间、磁盘配额、进程数和后台运行限制。
+- **网络隔离**：Guest 默认无入站暴露；端口转发和局域网访问必须由用户明确启用。
+- **数据保护**：Guest data 独立存储；删除 VM 时清晰提示数据影响；敏感数据可选择加密。
+- **完整性**：记录镜像哈希、签名元数据和修改记录；不伪造可信验证结果。
+- **故障边界**：Guest 崩溃不得导致宿主应用崩溃；解析器和翻译器都必须有超时、边界检查和错误恢复。
+
+## 12. 性能、资源与稳定性策略
+
+### 12.1 性能优先级
+
+1. 原生 VM + 硬件辅助虚拟化（设备实际支持时）。
+2. 同架构 Guest 原生执行 + 低开销虚拟设备。
+3. 同架构用户态容器 + 最小必要 shim。
+4. 少量指令/ABI 的定向翻译。
+5. 跨架构动态二进制翻译（成本高，作为后续独立子项目评估）。
+
+### 12.2 内存管理
+
+- 镜像导入采用流式解析，避免将整个 ROM 读入内存。
+- 大型分区优先只读映射或按需读取。
+- Guest 基础系统层只读，写入落到独立 overlay/data。
+- VM 内存分配前检查宿主可用内存和系统低内存状态。
+- 对后台 VM 设置更严格资源限制和可恢复状态。
+
+### 12.3 可观测性
+
+统一记录阶段事件：
+
+IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOOT → READY → STOP
+
+每个阶段输出耗时、输入输出大小、哈希、错误码、后端选择和资源快照。日志应支持导出脱敏诊断包。
+
+## 13. 模块划分建议
+
+建议按职责划分，避免 UI、镜像解析和 VM 后端互相耦合：
+
+| 模块 | 职责 | 主要语言/技术建议 |
+|---|---|---|
+| app | 应用入口、导航、权限和生命周期 | Kotlin、Jetpack Compose、Material 3 |
+| feature-rom | ROM/GSI 导入和管理界面 | Kotlin |
+| feature-vm | VM 列表、创建向导、运行控制 | Kotlin |
+| feature-console | 控制台、日志、诊断 | Kotlin |
+| core-model | 镜像、分区、Guest profile、能力模型 | Kotlin / Rust DTO |
+| core-orchestrator | 状态机、任务编排、后端路由 | Kotlin |
+| image-probe | 镜像格式探测和元数据提取 | Rust / C++ |
+| image-tools | sparse、LP、boot、AVB、文件系统处理封装 | Rust / C++ |
+| compatibility-report | VINTF、ABI、ELF、库依赖检查 | Kotlin / Rust |
+| runtime-api | 统一 VM/容器后端接口 | Kotlin + JNI |
+| runtime-avf | 受支持的 Android AVF 集成 | Kotlin / Java，按平台 API 能力实现 |
+| runtime-vmm | VMM、虚拟设备和 Guest 生命周期 | Rust |
+| runtime-container | 应用沙箱内的进程级实验运行时 | Kotlin / Rust |
+| abi-loader | ELF 与动态链接兼容性分析 | Rust / C++ |
+| library-shim | 受控的库/API 适配 | C/C++ / Rust |
+| instruction-translate | 后续独立的指令翻译后端 | Rust / C++ |
+| device-bridge | 图形、输入、网络、音频等代理 | Kotlin / Rust |
+| diagnostics | 日志、指标、崩溃和导出 | Kotlin / Rust |
+
+模块接口应先稳定定义，再选择具体依赖。不要把一个开源 VMM 或镜像工具的存在误当成 Android APK 已具备调用它的权限。
+
+## 14. 分阶段实施路线
+
+### Phase 0 — Host Capability & Image Inventory
+
+- 建立设备能力探测模型；
+- 检测 ABI、内核信息、AVF 可用性和公开虚拟化接口；
+- 支持常见 ROM/GSI/OTA 文件识别；
+- 输出完整镜像清单和兼容性报告；
+- 明确区分“可解析”“可准备”“可启动”。
+
+**退出条件：** 对样本镜像能够给出可复现的分区、版本、ABI、启动工件和阻断原因报告。
+
+### Phase 1 — ROM Image Pipeline
+
+- 实现 sparse、super/LpMetadata、payload、boot/vendor_boot/init_boot、vbmeta 探测；
+- 接入文件系统只读分析；
+- 建立安全解包、哈希、缓存和 manifest；
+- 增加畸形镜像与边界测试。
+
+**退出条件：** 不修改原始文件即可解析并验证一组真实 ROM/GSI 样本。
+
+### Phase 2 — Runtime Abstraction & AVF Feasibility
+
+- 定义统一 RuntimeBackend API；
+- 实际验证 AVF 在目标设备上的权限和工件要求；
+- 设计 VM profile、资源限制和状态机；
+- 先完成最小 Guest 工件验证，不宣称通用 GSI 启动。
+
+**退出条件：** 至少在一台确认支持的设备上完成受支持接口的端到端原型；不支持设备可准确报告原因。
+
+### Phase 3 — Guest Boot & Virtual Devices
+
+- 选择并集成不依赖 QEMU 的 VMM/平台后端；
+- 准备匹配 Guest Kernel、ramdisk 和 system image；
+- 完成存储、控制台、网络和基础输入输出；
+- 加入启动超时、崩溃恢复和日志采集。
+
+**退出条件：** Guest Kernel 成功启动，分区挂载正确，Guest Android 启动链可诊断。
+
+### Phase 4 — User-space Container & Library Shimming
+
+- 只针对可在宿主内核上运行的用户态目标开展；
+- 实现 ELF/依赖检查、受控 loader 和小范围 API shims；
+- 逐项验证文件、进程、IPC 和网络边界；
+- 无法模拟的 Binder/HAL/内核能力列入明确不支持清单。
+
+**退出条件：** 目标用户态程序可重复运行，隔离和权限边界经过测试。
+
+### Phase 5 — Hybrid Translation & Optimization
+
+- 在有明确样本和测试集后评估指令转译；
+- 建立 native fast path、翻译缓存和 ABI 回归测试；
+- 测量启动时间、CPU、内存、I/O 和图形延迟；
+- 不以“支持所有 ABI/所有 ROM”作为阶段目标。
+
+### Phase 6 — Productization
+
+- Compose + Material 3 VM 管理界面；
+- ROM 导入向导、虚拟机创建、运行控制和设置；
+- 诊断导出、崩溃报告、数据备份和清理；
+- 设备兼容性数据库和自动化测试矩阵。
+
+## 15. 验收标准
+
+| 领域 | 最低验收条件 |
+|---|---|
+| 镜像解析 | 格式识别正确；分区大小/偏移校验；原始文件不被修改 |
+| 安全 | 畸形镜像、路径穿越、压缩炸弹和超大文件测试通过 |
+| 能力检测 | Android 版本不作为唯一判断；记录真实后端可用性 |
+| VM 后端 | 明确证明 Guest 使用独立 Guest Kernel，而非仅挂载 system.img |
+| 容器后端 | 文档明确共享 Host Kernel；权限边界和资源限制可验证 |
+| ABI 兼容 | ELF、依赖、符号和调用约定有自动化测试 |
+| 虚拟设备 | 每项设备能力有实现、禁用或不支持状态 |
+| 稳定性 | 启动失败可恢复；Guest 崩溃不拖垮 Host UI |
+| 性能 | 记录启动时间、CPU、峰值内存、I/O 和温控影响 |
+| 可追踪性 | 每个 ROM profile 记录输入哈希、版本、配置和运行后端 |
+
+## 16. 参考资料
+
+以下官方文档用于界定 Android 镜像、内核和虚拟化能力。具体设备支持仍以设备实现和运行时探测结果为准。
+
+- [Android Virtualization Framework overview](https://source.android.com/docs/core/virtualization) — AVF 的定位、组件和适用平台。
+- [AVF architecture](https://source.android.com/docs/core/virtualization/architecture) — pKVM、EL2、VMM 和虚拟机架构。
+- [Generic Kernel Image (GKI)](https://source.android.com/docs/core/architecture/kernel/generic-kernel-image) — GKI、ACK、KMI 与 vendor modules。
+- [Kernel overview](https://source.android.com/docs/core/architecture/kernel) — Android Kernel、ACK 与 GKI 的关系。
+- [Partitions overview](https://source.android.com/docs/core/architecture/partitions) — system/vendor 分区、动态分区和镜像布局。
+- [Shared system image / GSI](https://source.android.com/docs/core/architecture/partitions/shared-system-image) — GSI 的目的以及 Treble/VINTF 兼容关系。
+- [System-as-root](https://source.android.com/docs/core/architecture/partitions/system-as-root) — Android 9/10 启动分区布局差异。
+- [Generic boot partition](https://source.android.com/docs/core/architecture/partitions/generic-boot) — boot、generic ramdisk 与 init_boot。
+- [Vendor boot partitions](https://source.android.com/docs/core/architecture/partitions/vendor-boot-partitions) — vendor_boot 和 ramdisk fragments。
+- [Kernel modules overview](https://source.android.com/docs/core/architecture/kernel/modules) — GKI modules 与 vendor modules。
+
+---
+
+## 项目原则
+
+1. **先验证硬件和平台能力，再选择虚拟化路径。**
+2. **GSI 是系统分区工件，不是自动包含 Hypervisor 的完整虚拟机。**
+3. **完整 VM 必须有 Guest Kernel、启动链和虚拟设备；用户态容器共享 Host Kernel。**
+4. **免 Root 是权限约束，不是绕过宿主安全机制的技术承诺。**
+5. **优先实现可验证的镜像解析、能力检测和 VM 后端；再扩展用户态兼容与指令转译。**
+6. **不使用 QEMU 作为项目运行时基础。**
