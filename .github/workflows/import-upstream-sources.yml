@@ -1,0 +1,126 @@
+name: Download and import upstream source trees
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Branch to receive imported source trees"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-upstream-source-trees-${{ inputs.target_branch }}
+  cancel-in-progress: false
+
+jobs:
+  import:
+    name: Clone and upload source repositories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_branch }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Install Git LFS and transfer utilities
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-lfs rsync
+          git lfs install
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Clone each upstream repository and commit its actual files
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+        run: |
+          set -Eeuo pipefail
+
+          manifest="sources/upstream-repositories.tsv"
+          root="third_party/upstream"
+          work="$RUNNER_TEMP/upstream-clones"
+          mkdir -p "$root" "$work"
+
+          [[ -f "$manifest" ]] || { echo "::error::Missing $manifest"; exit 1; }
+
+          while IFS=$'\t' read -r name url description; do
+            [[ -z "${name:-}" || "$name" == \#* ]] && continue
+            [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || { echo "::error::Invalid repository key: $name"; exit 1; }
+
+            src="$work/$name"
+            dst="$root/$name"
+            echo "::group::Clone and import $name"
+
+            rm -rf "$src"
+            # Full Git clone: no --depth/--filter. Recursively fetch nested submodules.
+            git clone --recurse-submodules --jobs 8 -- "$url" "$src"
+            git -C "$src" submodule sync --recursive
+            git -C "$src" submodule update --init --recursive
+
+            # Fetch LFS objects for the main repository and nested submodules.
+            git -C "$src" lfs pull || true
+            git -C "$src" submodule foreach --recursive 'git lfs pull || true'
+
+            [[ "$(git -C "$src" rev-parse --is-shallow-repository)" == "false" ]] || {
+              echo "::error::Unexpected shallow clone: $name"; exit 1;
+            }
+
+            commit="$(git -C "$src" rev-parse HEAD)"
+            mkdir -p "$dst"
+            # Copy the real checked-out source, including nested submodule working trees,
+            # while excluding all Git internals (.git directories and submodule pointer files).
+            rsync -a --delete --exclude='.git' "$src/" "$dst/"
+
+            cat > "$dst/UPSTREAM.md" <<EOF
+          # Upstream source snapshot: $name
+
+          - Repository: $url
+          - Imported commit: $commit
+          - Description: $description
+          - Import method: full Git clone with recursive submodule checkout
+          - Storage: source files are materialized in this repository; Git metadata is not copied.
+          - Refresh: run the `Download and import upstream source trees` workflow.
+          EOF
+
+            # Track unusually large individual upstream files with Git LFS.
+            while IFS= read -r -d '' file; do
+              size="$(stat -c '%s' "$file")"
+              if (( size > 90 * 1024 * 1024 )); then
+                rel="${file#"$dst/"}"
+                git lfs track "$dst/$rel"
+              fi
+            done < <(find "$dst" -type f -not -path '*/.git/*' -print0)
+
+            git add -A -- "$dst" .gitattributes
+            git diff --cached --check
+            if git diff --cached --quiet; then
+              echo "No source changes for $name."
+            else
+              git commit -m "vendor: import $name source snapshot"
+              git push origin "HEAD:$TARGET_BRANCH"
+            fi
+
+            echo "Imported $name at $commit"
+            echo "::endgroup::"
+            rm -rf "$src"
+          done < "$manifest"
+
+      - name: Verify imported source directories
+        if: success()
+        run: |
+          set -Eeuo pipefail
+          while IFS=$'\t' read -r name url description; do
+            [[ -z "${name:-}" || "$name" == \#* ]] && continue
+            test -s "third_party/upstream/$name/UPSTREAM.md"
+            test "$(find "third_party/upstream/$name" -type f | wc -l)" -gt 1
+            echo "OK: $name"
+          done < sources/upstream-repositories.tsv
