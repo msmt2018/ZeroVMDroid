@@ -17,7 +17,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: import-upstream-source-trees-${{ inputs.target_branch }}
+  group: import-upstream-source-trees-${{ inputs.target_branch || github.ref_name || 'main' }}
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +45,7 @@ jobs:
         shell: bash
         env:
           GIT_TERMINAL_PROMPT: "0"
-          TARGET_BRANCH: ${{ inputs.target_branch }}
+          TARGET_BRANCH: ${{ inputs.target_branch || github.ref_name || 'main' }}
         run: |
           set -Eeuo pipefail
 
@@ -92,7 +92,7 @@ jobs:
           - Description: $description
           - Import method: full Git clone with recursive submodule checkout
           - Storage: source files are materialized in this repository; Git metadata is not copied.
-          - Refresh: run the `Download and import upstream source trees` workflow.
+          - Refresh: run the Download and import upstream source trees workflow.
           EOF
 
             # Track unusually large individual upstream files with Git LFS.
