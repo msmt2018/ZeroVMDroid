@@ -4,7 +4,7 @@
 
 > 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / AVF / crosvm，在设备支持时启用）。
 
-ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。除设备已开放的原生虚拟化能力外，项目明确研究两种互补的免 Root 后端：用户态 Binder/IPC 兼容与容器隔离（无 QEMU、共享宿主内核），以及 QEMU TCG + 独立 Guest Kernel（软件模拟完整虚拟硬件）。两者的系统完整度、性能和隔离边界不同，不能混称为同一种虚拟机。项目不把利用系统漏洞提权或 Hook 宿主系统并绕过安全边界作为成立前提。
+ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。除设备已开放的原生虚拟化能力外，项目研究两种互补的免 Root 技术路线：路线一“用户态 Binder + 容器隔离”同时包含共享宿主内核容器与内置独立 Guest Kernel Runtime 两种执行形态；路线二是 QEMU TCG + 独立 Guest Kernel 的纯用户态系统模拟。独立 Guest Kernel 无论是否使用 QEMU，都必须具备真实 CPU 执行、Guest 内存、异常/中断和虚拟设备能力。两条路线的系统完整度、性能和隔离边界不同，不能混称为同一种虚拟机。项目不把利用系统漏洞提权或 Hook 宿主系统并绕过安全边界作为成立前提。
 
 **本项目需要识别 GSI 内置的 AVF 用户空间栈，但不能把它与可独立工作的 Hypervisor 混为一谈。** 某些 Android 13+ AOSP 产品配置可以把 `com.android.virt` APEX、`virtualizationservice`、`crosvm`、`vm` 工具和 Microdroid 工件编入系统镜像；GSI 是否实际包含、启用并能运行这些组件，必须检查镜像内容与产品配置，不能只按 Android 版本推断。pKVM 则由匹配的 GKI/内核构建并在设备启动链的 EL2 阶段初始化；`pvmfw`、Bootloader 信任链、固件、CPU 虚拟化扩展和设备策略也参与其中。因此，system.img 中存在 AVF 用户空间组件，不代表它单独携带可在任意宿主上工作的 pKVM，也不代表 L1 Guest 自动拥有创建 L2 VM 的能力。
 
@@ -37,7 +37,7 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 4. **Guest 系统隔离**：将 Guest 文件系统、属性、进程视图、服务端点、网络配置和生命周期与宿主应用状态分开管理。
 5. **混合兼容**：对同架构代码优先原生执行；仅对不兼容 ABI、指令或系统接口采用翻译/代理。
 6. **可诊断**：每个 ROM 导入和启动阶段输出结构化能力报告、失败原因、资源占用和日志。
-7. **双路线免 Root 后端**：路线 A 为无 QEMU 的用户态容器与 IPC/Binder 兼容；路线 B 为 QEMU TCG + 独立 Guest Kernel。根据目标系统完整度和设备资源选择，不将容器模式冒充完整 VM。
+7. **双路线免 Root 技术架构**：路线一为用户态 Binder + 容器隔离，包含 A1 共享宿主内核容器和 A2 内置独立 Guest Kernel Runtime；路线二为 QEMU TCG + 独立 Guest Kernel。A2 可接入 AVF/KVM 或非 QEMU 软件执行引擎；若没有硬件虚拟化，必须自行提供 CPU 模拟/DBT 与 SoftMMU，不能只靠 Binder 仿真启动内核。
 
 ### 1.2 非目标与不可承诺事项
 
@@ -259,9 +259,9 @@ Android 10 的重要变化包括 system-as-root 和动态分区等镜像/启动�
 
 **免 Root 限制：** 普通 APK 不能自行加载内核模块、启用 EL2、修改宿主内核配置或绕过 SELinux。AVF/KVM 是否可用必须通过公开接口和实际权限验证。若设备只允许系统组件或特权服务访问，普通应用不能假定可直接调用。
 
-### 6.2 User-space Container：共享宿主内核
+### 6.2 User-space Container：共享宿主内核（路线一 A1）
 
-容器模式不是完整虚拟机。它将可兼容的 Guest 用户态文件系统放入独立目录树/进程环境中，但进程仍运行在宿主 Linux Kernel 上。
+A1 容器模式不是完整虚拟机。它将可兼容的 Guest 用户态文件系统放入独立目录树/进程环境中，但进程仍运行在宿主 Linux Kernel 上。
 
 可研究的隔离/适配要素：
 
@@ -275,6 +275,38 @@ Android 10 的重要变化包括 system-as-root 和动态分区等镜像/启动�
 
 Android 普通应用沙箱通常无法任意创建完整 Linux namespace、挂载命名空间、修改 cgroup 或使用特权 mount。实现必须以 Android 实际授予的权限为边界。没有相应权限时，采用应用私有目录、进程级代理和受限运行环境，不得声称具备完整 Linux 容器隔离。
 
+#### 6.2.1 Built-in Guest Kernel Runtime：独立内核执行形态（路线一 A2）
+
+A2 是路线一的第二种执行形态：在应用内置完整 Guest Kernel Runtime/VMM，启动处理后的 GSI，而不是将 GSI 的用户态进程直接放到宿主内核上。Guest Kernel 拥有独立的内存/CPU 执行上下文、异常与中断处理、Guest Binder 驱动、设备树和虚拟设备；Guest init、分区挂载、SELinux、属性服务、servicemanager、zygote、system_server、SurfaceFlinger 和 Guest HAL 按 Android 启动链依次运行。
+
+A2 启动工件必须按 profile 配套：Guest Kernel Image、DTB、bootconfig/cmdline、initramfs/vendor ramdisk、system/vendor/product/system_ext、动态分区元数据、vbmeta/AVB 配置和 virtio 设备模型。仅有 system.img 不足以启动完整系统。
+
+A2 的执行后端采用插件接口：
+
+- **硬件辅助插件**：设备真实支持且应用获准使用时接入 AVF/KVM。Shizuku Shell 授权不自动赋予 `/dev/kvm`、AVF 私有服务或 EL2 访问权限。
+- **内置非 QEMU 软件插件**：若不依赖 Host KVM/AVF，必须内置 CPU 模拟/DBT、SoftMMU、异常/中断、定时器和虚拟设备模型。可由项目自研或其他非 QEMU 引擎实现。
+- **QEMU TCG 插件**：可复用为纯软件执行后端，但它属于路线二的明确实现方案，必须如实标注依赖，不得将其称为“无 QEMU”。
+
+A2 与 A1 共用镜像解析、ROM 预处理、CoW、Guest Profile、设备桥接、日志和 UI；但 A2 的 Binder 是 Guest Kernel 内真实驱动，A1 的 Binder 则是用户态兼容/代理机制，二者不可混淆。
+
+**A2 的标准启动顺序：**
+
+```text
+ROM/GSI 导入与校验
+  → sparse/payload/super 解包、分区识别和文件系统分析
+  → 匹配 Guest Kernel + DTB + ramdisk + vendor + 虚拟设备 profile
+  → 建立只读 backing image 与独立 userdata/CoW 层
+  → 初始化 Guest RAM、vCPU、定时器、中断控制器和 virtio 设备
+  → 加载 Kernel、DTB、ramdisk、bootconfig/cmdline
+  → Guest Kernel early boot
+  → first-stage init / fstab / logical partitions
+  → second-stage init / SELinux / property service
+  → servicemanager / hwservicemanager / vndservicemanager
+  → zygote / system_server / SurfaceFlinger / HAL
+  → Android Guest READY
+```
+
+A2 不是“Binder 容器自动升级成虚拟机”：它是同一产品路线下的独立内核执行后端，必须独立完成启动、设备和内核兼容性验证。
 
 ### 6.4 ROM 内置 AVF 与 L1 → L2 嵌套虚拟化（本项目重点研究方向）
 
@@ -372,23 +404,24 @@ Run platform-supported protected VM test
 
 ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同一种虚拟化：
 
-| 维度 | Native AVF/KVM（设备支持时） | 免 Root 路线 A：用户态容器 | 免 Root 路线 B：QEMU TCG |
-|---|---|---|
-| 执行位置 | Host Kernel / 平台 AVF 服务 | Host App 进程，复用 Host Kernel | Host App 的 native runtime，模拟 Guest CPU/设备 |
-| 权限 | 由设备公开 API 和系统授权决定；可选 Shizuku Shell 辅助 | 普通 App 沙箱 | 普通 App 沙箱；不要求 /dev/kvm |
-| CPU | 硬件辅助虚拟化 | Guest 用户态同架构原生执行 | TCG 动态翻译/解释执行 + SoftMMU |
-| Guest Kernel | 独立 Guest Kernel | 无独立 Guest Kernel，共享 Host Kernel | 独立 Guest Kernel 在模拟 CPU 上运行 |
-| 适用场景 | AVF/KVM 可用且权限、工件匹配 | 指定 Android 用户态程序/服务的兼容运行 | 需要独立内核、虚拟设备和更完整 Guest 启动链 |
-| 性能 | 通常优于软件模拟 | 通常较低额外 CPU 开销，但兼容层/服务代理有成本 | 通常明显低于硬件虚拟化，依负载和设备而变化 |
-| 关键限制 | Shell UID 2000 / Shizuku 不等于 Root，也不保证拥有 AVF 管理权限、`/dev/kvm` 访问权或 SELinux 放行 | 不能靠用户态 IPC 模拟补出 Guest Kernel、驱动和完整 HAL | TCG 不提供宿主硬件加速；仍需匹配 Guest Kernel、ramdisk、vendor 和虚拟设备模型 |
+| 维度 | Native AVF/KVM（设备支持时） | 路线一 A1：共享内核容器 | 路线一 A2：内置独立内核 | 路线二：QEMU TCG |
+|---|---|---|---|---|
+| 执行位置 | Host Kernel / 平台 AVF 服务 | Host App 进程，复用 Host Kernel | 内置 VMM/Guest Kernel Runtime | Host App native runtime，模拟 Guest CPU/设备 |
+| 权限 | 由设备公开 API 和系统授权决定；可选 Shizuku Shell 辅助 | 普通 App 沙箱 | 普通 App 沙箱；硬件加速插件另需平台授权 | 普通 App 沙箱；不要求 `/dev/kvm` |
+| CPU | 硬件辅助虚拟化 | Guest 用户态同架构原生执行 | AVF/KVM 或内置软件 CPU 模拟/DBT | TCG 动态翻译/解释执行 + SoftMMU |
+| Guest Kernel | 独立 Guest Kernel | 无独立 Guest Kernel，共享 Host Kernel | 独立 Guest Kernel | 独立 Guest Kernel |
+| 适用场景 | AVF/KVM 可用且权限、工件匹配 | 指定 Android 用户态程序/服务的兼容运行 | 不依赖 QEMU 的独立 Guest 系统运行 | 纯用户态软件模拟、完整 Guest 启动链 |
+| 性能 | 通常优于软件模拟 | 通常较低额外 CPU 开销，但兼容层/服务代理有成本 | 取决于硬件加速或软件模拟；必须实测 | 通常明显低于硬件虚拟化，依负载和设备而变化 |
+| 关键限制 | Shell UID 2000 / Shizuku 不等于 Root，也不保证 AVF/KVM 管理权限 | 不能靠用户态 IPC 模拟补出 Guest Kernel、驱动和完整 HAL | 无硬件后端时必须实现完整 CPU/内存/设备模拟，Binder 仿真不够 | TCG 不提供宿主硬件加速；仍需匹配 Guest Kernel、ramdisk、vendor 和虚拟设备模型 |
 
 **Engine A 实施原则**
 
-1. 优先调用系统公开且应用获准使用的 AVF API。
-2. 对设备能力、AVF 服务、VM 管理权限、KVM backend、pVM 支持状态逐项探测。
-3. Shizuku/无线调试只作为用户明确授权的辅助通道；它提供的是受限 shell 身份，不是 Root，也不能自动绕过 SELinux、signature permission 或服务端授权。
-4. 不假设能够任意接管系统 `virtualizationservice` 或重写系统 crosvm 参数；优先使用受支持 API/命令和独立 VM 配置。
-5. L1 Guest 内的 AVF 能力必须单独测试。Host AVF 可用不代表 L1 具有 nested virtualization。
+1. 路线一必须同时实现 A1 共享宿主内核容器和 A2 内置独立 Guest Kernel Runtime，不能只做 A1。
+2. A1 仅运行经过适配的用户态进程；A2 必须有完整的 vCPU/Guest memory/异常中断/虚拟设备执行层，并按 Guest 启动顺序启动 GSI。
+3. A2 优先探测受支持的 AVF/KVM 插件；若产品要求完全不依赖宿主 KVM/AVF，则必须提供内置非 QEMU CPU 模拟/DBT 引擎及 SoftMMU。
+4. Shizuku/无线调试只作为用户明确授权的辅助通道；它提供的是受限 shell 身份，不是 Root，也不能自动绕过 SELinux、signature permission 或服务端授权。
+5. 不假设能够任意接管系统 `virtualizationservice` 或重写系统 crosvm 参数；优先使用受支持 API/命令和独立 VM 配置。
+6. L1 Guest 内的 AVF 能力必须单独测试。Host AVF 可用不代表 L1 具有 nested virtualization。
 
 **Engine B 实施原则**
 
@@ -416,12 +449,13 @@ ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同�
 
 项目的两种免 Root 方案已拆分为独立设计文档，包含 Binder 协议边界、PRoot/ptrace/seccomp/Hook 的适用限制、memfd/ashmem 差异、Guest 启动工件、QEMU TCG/SoftMMU、VirtIO、Shizuku Shell 授权边界、模块目录和分阶段验收：
 
-**[《免 Root 双路线技术方案：用户态 Binder 容器与 QEMU TCG 独立内核》](docs/architecture/non-root-runtime-backends.md)**
+**[《免 Root 双路线技术方案：用户态 Binder 容器、内置独立内核与 QEMU TCG》](docs/architecture/non-root-runtime-backends.md)**
 
 核心选型：
 
-- **路线 A — User-space Binder + Container（无 QEMU）**：共享宿主 Linux Kernel，优先做指定用户态程序和服务的兼容运行；不承诺未经修改的完整 GSI 可直接启动。
-- **路线 B — Pure User-space Backend（QEMU TCG + 独立 Guest Kernel）**：由 TCG 模拟 Guest CPU，通过 SoftMMU 和虚拟设备运行独立 Guest Kernel；适合完整系统启动链研究，但性能、内存和图形成本更高。
+- **路线一 A1 — User-space Binder + Shared-kernel Container（无 QEMU）**：共享宿主 Linux Kernel，面向指定用户态程序/服务的兼容运行，不承诺原版完整 GSI 直接启动。
+- **路线一 A2 — Built-in Guest Kernel Runtime**：在产品内置独立 Guest Kernel 执行引擎，完成 vCPU、Guest memory、异常/中断、虚拟设备和完整 GSI 启动链；硬件加速可接 AVF/KVM，纯软件模式必须内置非 QEMU CPU 模拟/DBT 实现。
+- **路线二 — Pure User-space Backend（QEMU TCG + 独立 Guest Kernel）**：由 TCG 模拟 Guest CPU，通过 SoftMMU 和虚拟设备运行独立 Guest Kernel；适合纯软件完整系统启动研究，但性能、内存和图形成本更高。
 - **Shizuku / ADB Shell**：仅作为用户授权的 Host 操作代理。Shell UID 不是 Root；不以系统漏洞提权、绕过 SELinux 或对宿主系统进程实施未授权 Hook 作为产品能力。
 - **Native AVF/KVM**：仍是设备确实支持且应用获准访问时的独立优先路径，不与上述两种免 Root 软件后端混为一谈。
 
@@ -622,7 +656,7 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 
 ### Phase 3 — Guest Boot & Virtual Devices
 
-- 路线 B 集成 QEMU TCG，先完成串口启动和最小 VirtIO 设备；路线 A 独立推进用户态容器原型；
+- 路线一 A1 先完成共享内核用户态容器原型；路线一 A2 与路线二分别验证独立 Guest Kernel Runtime 接口和 CPU/VMM 后端；路线二集成 QEMU TCG，先完成串口启动和最小 VirtIO 设备；
 - 准备匹配 Guest Kernel、ramdisk 和 system image；
 - 完成存储、控制台、网络和基础输入输出；
 - 加入启动超时、崩溃恢复和日志采集。
@@ -690,7 +724,7 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 
 1. **先验证硬件和平台能力，再选择虚拟化路径。**
 2. **GSI 可以包含 AVF 用户空间组件；但 pKVM、pvmfw、EL2 与 nested virtualization 仍依赖匹配的内核、启动链、固件和外层 VMM。**
-3. **完整 VM 必须有 Guest Kernel、启动链和虚拟设备；用户态容器共享 Host Kernel。**
+3. **完整 VM 必须有 Guest Kernel、启动链和虚拟设备；A1 用户态容器共享 Host Kernel，A2 和路线二运行独立 Guest Kernel。**
 4. **免 Root 是权限约束，不是绕过宿主安全机制的技术承诺。**
 5. **优先实现可验证的镜像解析、能力检测和 VM 后端；再扩展用户态兼容与指令转译。**
-6. **免 Root 后端分为无 QEMU 用户态容器与 QEMU TCG 独立内核两条路线；二者均不得伪造宿主权限或虚拟化能力。**
+6. **免 Root 技术路线一包含无 QEMU 共享内核容器 A1 与内置独立内核 A2；路线二为 QEMU TCG 独立内核。独立内核模式必须具备真实 CPU/VMM 执行层，不能以 Binder 模拟代替。所有路线均不得伪造宿主权限或虚拟化能力。**
