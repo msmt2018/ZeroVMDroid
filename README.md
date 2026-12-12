@@ -26,6 +26,7 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 - [14. 分阶段实施路线](#14-分阶段实施路线)
 - [15. 验收标准](#15-验收标准)
 - [16. 参考资料](#16-参考资料)\n- [免 Root 双路线详细设计](docs/architecture/non-root-runtime-backends.md)
+- [双引擎工程目录、后端 ABI、模块边界与分阶段验收蓝图](docs/architecture/dual-engine-implementation-blueprint.md)
 
 ## 1. 项目目标与非目标
 
