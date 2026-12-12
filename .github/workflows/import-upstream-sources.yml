@@ -1,0 +1,116 @@
+name: Import upstream source repositories
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Branch to receive the submodule entries"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-upstream-sources-${{ inputs.target_branch }}
+  cancel-in-progress: false
+
+jobs:
+  import:
+    name: Clone and register upstream repositories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_branch }}
+          fetch-depth: 0
+          submodules: false
+          persist-credentials: true
+
+      - name: Configure Git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config protocol.file.allow always
+
+      - name: Clone full repositories and register recursive submodules
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -Eeuo pipefail
+
+          manifest="sources/upstream-repositories.tsv"
+          root="third_party/upstream"
+
+          if [[ ! -f "$manifest" ]]; then
+            echo "::error::Missing source manifest: $manifest"
+            exit 1
+          fi
+
+          mkdir -p "$root"
+
+          while IFS=$'\t' read -r name url description; do
+            [[ -z "${name:-}" || "$name" == \#* ]] && continue
+
+            path="$root/$name"
+            echo "::group::Import $name ($url)"
+
+            if git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | grep -Fq " $path$"; then
+              echo "Submodule entry already exists; checking out the pinned revision."
+              git submodule update --init --recursive -- "$path"
+            else
+              # No --depth is passed: this is a full-history clone, not a shallow clone.
+              git submodule add -- "$url" "$path"
+              git -C "$path" submodule sync --recursive
+              git -C "$path" submodule update --init --recursive
+            fi
+
+            if [[ ! -d "$path/.git" && ! -f "$path/.git" ]]; then
+              echo "::error::Submodule checkout missing for $name"
+              exit 1
+            fi
+
+            shallow="$(git -C "$path" rev-parse --is-shallow-repository)"
+            if [[ "$shallow" != "false" ]]; then
+              echo "::error::Top-level repository $name is shallow; expected complete history."
+              exit 1
+            fi
+
+            git -C "$path" submodule foreach --recursive '
+              test "$(git rev-parse --is-shallow-repository)" = "false" || {
+                echo "Shallow nested submodule: $name" >&2
+                exit 1
+              }
+            '
+
+            echo "Pinned commit: $(git -C "$path" rev-parse HEAD)"
+            echo "Validated full history and recursive submodules for $name"
+
+            # Keep only the gitlink in the superproject. The upstream commit and URL
+            # remain recorded; removing local object caches controls runner disk use.
+            git submodule deinit -f -- "$path"
+            rm -rf ".git/modules/$path"
+
+            echo "::endgroup::"
+          done < "$manifest"
+
+          git add .gitmodules
+          git diff --cached --check
+
+          if git diff --cached --quiet; then
+            echo "No new submodule entries; target branch is already up to date."
+          else
+            git commit -m "build: register upstream VM and Android source repositories"
+            git push origin "HEAD:${{ inputs.target_branch }}"
+          fi
+
+      - name: Print checkout instructions
+        if: success()
+        run: |
+          echo "Submodule entries are committed to ${{ inputs.target_branch }}."
+          echo "Clone with: git clone --recurse-submodules https://github.com/msmt2018/ZeroVMDroid.git"
+          echo "Or update an existing checkout with: git submodule update --init --recursive"
