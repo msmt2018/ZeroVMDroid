@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dual-kleaf-${{ inputs.source_run_id }}
+  group: dual-kleaf-${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -136,7 +136,7 @@ jobs:
         shell: bash
         env:
           ROLE: ${{ matrix.role }}
-          TARGET: ${{ inputs.bazel_dist_target }}
+          TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.bazel_dist_target || '//common:kernel_aarch64_dist' }}
           OUTPUT: ${{ matrix.output }}
           FRAGMENT: ${{ matrix.fragment_name }}
         run: |
