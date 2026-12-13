@@ -469,3 +469,122 @@ README 称这些 vendor 源码为 unmodified upstream sources，并标明每个�
 4. `native/camerahal-legacy`、`camerahal-n64`、`composer32`、`hwcomposer`、`hwchal`、`halhost`：与 AOSP HAL ABI、真实 Guest linker/loader 和 buffer/fence 生命周期逐项比对。
 5. `native/apwrap`、`hostjni`、`hidlcompat`、`tscompat`、`xattrshim`、`guestshim` 剩余头文件：建立调用者、动态链接符号、运行时加载位置和 build target 的逐文件映射。
 6. 对所有已审计模块继续完成上游 exact commit / license / diff 对照；当前报告的模块级源代码阅读不等于完整供应链审计。
+
+
+---
+
+## 11. 第四阶段：SELinux policy engine / libsepol 与用户态 TUN 网络栈
+
+### 11.1 aemu_selinux：有真实 policydb 决策逻辑，但 enforcement 只覆盖引擎转发的操作
+
+本阶段已阅读：
+
+- `native/aemu_selinux/README.md`
+- `native/aemu_selinux/INTEGRATION.md`
+- `native/aemu_selinux/include/aemusel.h`
+- `native/aemu_selinux/src/aemusel.c`
+- `native/aemu_selinux/src/aemusel_cil.c`
+- `native/aemu_selinux/src/aemusel_fs.c`
+- `native/aemu_selinux/src/aemusel_label.c`
+- `native/aemu_selinux/src/aemusel_task.c`
+- `native/aemu_selinux/src/aemusel_server.c`
+- `native/aemu_selinux/src/aemusel_client.c`
+- `native/aemu_selinux/src/aemusel_wire.h`
+- `native/aemu_selinux/src/aemusel_sockclass.c`
+- `native/aemu_selinux/src/aemuseld.c`
+- `native/aemu_selinux/third_party/libsepol/VERSION`
+- `native/aemu_selinux/third_party/libsepol/PATCHES.md`
+- `native/aemu_selinux/third_party/libsepol/src/services.c`
+- `native/aemu_selinux/third_party/libsepol/src/services.c.orig`
+- `native/aemu_selinux/third_party/libsepol/src/polcaps.c`
+- `native/aemu_selinux/build.sh`
+- `native/aemu_selinux/build-android.sh`
+- `native/aemu_selinux/build-zig.sh`
+- `native/aemu_selinux/sync-to-qemu.sh`
+
+**实现定位**
+
+- `aemusel.c`：加载 binary policy、context↔SID 转换、AVC/AV decision、权限字符串到 mask、policy transition / member / change SID、ioctl xperm 和 socket label。
+- `aemusel_fs.c`：模拟 selinuxfs 的文件/目录、状态页、policy load、enforce、class/permission/booleans/AVC 等接口和事务式 write。
+- `aemusel_task.c`：模拟 proc attr 的 current/exec/fscreate/keycreate/sockcreate/prev、fork 状态继承和 exec domain transition。
+- `aemusel_label.c`：将 security.selinux 和其他 xattr 保存在用户态 label store，按 inode 信息持久化；无已存 label 时按 file_contexts / genfscon / fs_use 解析。
+- `aemusel_server.c` / `aemusel_client.c`：一份 daemon 服务一个 boot 的 Guest 进程；客户端通过 Unix socket RPC 调用 API，状态页通过共享映射和 FD 传递。
+- `aemusel_cil.c`：在 GSI 没有 precompiled binary policy 时，使用 libsepol CIL compiler 编译 split CIL policy；源码注释标注 2026-12-11 新增。
+
+**libsepol 上游与本地修改**
+
+- `third_party/libsepol/VERSION` 当前内容是 `3.9`。
+- `PATCHES.md` 记录：从 3.5 升级到 3.9，以支持 Android 17 policy 中的 netlink_xperm（policy v34+）和 functionfs_seclabel；本地 patch 包含 `services.c/services.h` 的 filename_trans name-based transition，以及 `polcaps.h/polcaps.c` 的 functionfs_seclabel capability bit。
+- `cil/` 加入同一 release 的 CIL compiler；`cil_lexer.c` 声称由 `cil_lexer.l` 经 flex 生成。
+- `services.c.orig` 与 `services.c` 的首个差异出现在 `sepol_compute_sid` 的函数签名附近：当前文件增加 `objname` 参数，对应 filename_trans patch。此文件很像用于保留打补丁前原始文件的备份，但还需核对是否来自 libsepol 3.9，而非旧 3.5。
+- README 标注 LGPL-2.1-or-later；`LICENSE` 文件在 vendor 目录。应把 3.9 上游 tag/commit、两个 patch 的完整 diff、`services.c.orig` 来源和编译文件清单纳入供应链记录。
+
+**重要安全边界**
+
+1. 这套系统确实使用 libsepol 的 policydb / security-server 计算逻辑，不是纯粹的“全部 allow”假实现；但它仍是用户态 policy decision engine，不是内核 LSM。
+2. `aemusel.c::se_check` 明确在 `s->pdb == NULL` 时直接返回 allow。也就是说，在 enforcing 配置下，如果 policy 没有成功加载，当前核心决策函数仍是 allow-all。必须检查启动顺序是否保证 policy load 成功后才允许启动 Guest；建议 enforcing 模式下 policy 未加载时 fail closed，或至少拒绝 Guest boot。
+3. `force_permissive` 会把所有决策视为 permissive，并让 deny 变成 allow；这符合 permissive 模式，但不能将这种状态误报成真正 enforcing。UI、日志和 Guest 的 ro.boot.selinux 值应明确区分。
+4. README 自己列出尚未完成：file creation labels 覆盖不完整、kernel per-syscall checks 未完成、Android 8–9 split CIL policy 未支持（当前 CIL compiler 的新增功能需核对目标 policy 版本）。
+5. 只有引擎把 open/read/write/mmap/stat/readdir、xattr、exec、fork/clone、socket/SO_PEERSEC 等操作完整转给 daemon，policy 才能生效。任何没被 hook 的直接 syscall、ioctl、设备驱动路径、内核对象创建都绕过这个用户态 decision engine。
+6. README 说明 32-bit 程序在 native engine 下仍跑 QEMU 且没有接入该 daemon，libselinux 继续报告 disabled；这是一个明确的 SELinux coverage gap。
+7. `aemusel_label.c` 的 `hslot(ino, dev)` 忽略 dev，`lbl_find` / `lbl_drop` 实际只比较 inode number，不比较 device number；虽然持久化记录存了 dev，运行时查找仍可能把不同文件系统上 inode number 相同的文件混为一个 label。注释假设“one image root = one fs”，但 Android system/vendor/product 等镜像可能有多个 mount/filesystem；应修正 key equality 或证明所有参与 label store 的路径处于单一 inode namespace。
+8. `aemusel_server` 将 RPC socket chmod 0600，权限边界依赖目录和 UID；当前已看到每连接一个线程和父进程 ancestry adoption，但仍需检查 RPC 操作的 peer credentials、FD passing 和 PID reuse 情况。
+9. 许可证标注需要统一：README 说“code here GPL-3.0-or-later”，但 `include/aemusel.h`、`src/aemusel_client.c` 顶部 SPDX 为 GPL-2.0-or-later；`sync-to-qemu.sh` 明确把 client 复制到 QEMU fork。应逐文件维护 license matrix，不能只用 README 的总声明代替 SPDX。
+
+**ZeroDroid 判断**
+
+可以研究 policydb 读取、AVC、CIL compile、Guest SELinux ABI 兼容和 daemon/RPC 接口。但 ZeroDroid 如果启动真正的 Guest Kernel，应优先让 Guest Kernel 自己启用 SELinux LSM，并使用 Guest policy / init / selinuxfs；用户态模拟只能作为无 Guest Kernel 兼容运行路径，不能代替真正 Guest Kernel 的强制访问控制。
+
+### 11.2 tund：TUN descriptor 模拟 + 用户态 TCP/UDP/IP engine
+
+本阶段已阅读：
+
+- `native/tund/engine.h`
+- `native/tund/engines.c`
+- `native/tund/tunproto.h`
+- `native/tund/tund.c`
+- `native/tund/stack.c`
+- `native/tund/build.sh`
+- `native/tund/build-zig.sh`
+
+**运行机制**
+
+1. Guest 进程打开 `/dev/net/tun` / `/dev/tun` 时，runner 不打开手机内核的 TUN driver，而是给 Guest 一个连接到 Host `tund` 的 Unix `SOCK_SEQPACKET` socket。
+2. `tunproto.h` 定义版本化的 `TUNSETIFF` 控制包、接口配置消息（IPv4/IPv6/MTU）以及 AEHU UDP 头。
+3. `tund.c` 负责设备 attach/detach、接口名、MTU、UID/PID、epoll、统计、capture flag 和 packet validation；默认 engine 是 `null`。
+4. `engine.h` 抽象 `inject/watch/rewatch/unwatch/active` 等 Host callback，允许选择 null/log/reflect/stack。
+5. `stack.c` 是项目自有的精简用户态网络栈：Guest TCP socket 经 loopback “door”传来目标地址，Host 侧生成 TCP SYN/data/ACK/FIN IP packet 注入 VPN；Guest UDP datagram 经 AEHU header 传入，DNS query 也被封装成 UDP/IP packet 送入 tunnel，回包再写回 guest socket。
+6. 该设计不直接使用手机的外部网络接口；Guest VPN app 与 Guest app 的流量在这个用户态网络层内部经过 VPN tunnel，支持 VPN-on-VPN。
+
+**明确限制（来自 stack.c 文件头和实际代码）**
+
+- 没有 TCP window scaling、SACK、完整拥塞控制；使用固定 in-flight 上限和 go-back-N 风格重传。
+- out-of-order segment 丢弃并要求重传。
+- UDP datagram 超过 tunnel MTU 就丢弃，不做 IP fragmentation/reassembly。
+- ICMP 不转发。
+- UDP flow 从 Guest 第一个 datagram 发起，不接受 unsolicited incoming UDP flow。
+- 只接受目标地址与 TUN interface 地址匹配的 IPv4/IPv6 TCP/UDP packet；其他协议不处理。
+- `tund.c::ip_ok` 只核对 IPv4/IPv6 header length 与 packet length，不等于完整 IP checksum/extension-header/fragment validation。
+- 默认 `null` engine 只 drop/count；只有显式 `-e stack` 才实际模拟网络流量。
+
+**安全边界**
+
+- `tund` 的 Unix socket 当前 chmod 0666；真实可访问范围还取决于 socket 父目录权限和 App sandbox。应核实 socket path 所在目录、是否可能被同 UID 以外进程访问，以及是否需要 SO_PEERCRED / SELinux peer policy。
+- `tunproto.h` 明确字段结构和协议版本，但还需检查请求 PID/UID 是否由 runner 可信注入，是否允许 Guest 任意伪造另一个 Guest UID/PID；服务端是否校验这些身份字段。
+- socket packet framing、MTU 边界、IPv4 options、IPv6 extension headers、TCP sequence wrap、RST/FIN 竞态、UDP flow exhaustion 和 DNS spoof/replay 应纳入 fuzz / integration tests。
+- 这不是内核 TUN 设备，不是独立 Guest Kernel 网络栈；它是给无 Guest Kernel 的 native engine 补出的用户态 TCP/UDP/IP 仿真层。
+
+**ZeroDroid 判断**
+
+可借鉴 TUN API compatibility 和 VPN integration 测试；若 ZeroDroid 运行真实 Guest Kernel，应优先提供真正的 virtio-net / tap-like virtual NIC、vhost/user backend 或经验证的网络后端，并让 Guest Kernel 自己执行 TCP/IP stack。不要把 `tund/stack.c` 当成 VM 网络硬件或完整 Linux 网络栈。
+
+## 12. 后续待完成的关键核验
+
+- [ ] 从上游 SELinux `libsepol v3.9` 精确 tag/commit 重新取源，比较 vendor tree 全量 diff；核验 `services.c.orig` 是 3.9 未修改原文件，并验证 PATCHES.md 所称“nothing else changed”。
+- [ ] 核验 libsepol 3.9 中 functionfs_seclabel policy capability 的 ABI bit 与对应 Guest Kernel 版本一致。
+- [ ] enforcing 模式在 policy load 失败、policy 空、policy reload、daemon crash、RPC timeout 时应 fail-closed；增加启动 gate 和负面测试。
+- [ ] 修复或验证 `aemusel_label.c` 的 inode/device key 冲突；对多个分区 mount 的相同 inode number 做测试。
+- [ ] 审计 `aemusel_server.c` RPC dispatch 的每个 opcode、FD passing、peer credential、PID reuse、task adoption 和并发请求；检查未授权客户端能否 load policy / setenforce。
+- [ ] 逐项核验 TUN protocol 中 UID/PID、接口配置消息的可信来源；验证 socket 0666 在真实运行路径中的可达性。
+- [ ] 阅读并测试 `tund/stack.c` 的完整 TCP/UDP 状态机、超时、重传、buffer limits、checksum 和 malformed packet handling。
+- [ ] 为 `aemu_selinux` 和 `tund` 建立独立的 ASan/UBSan/fuzz target，并在实际 Android Guest 场景完成 VPN / enforcing / fork/exec 测试。
