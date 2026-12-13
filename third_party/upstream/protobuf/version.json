@@ -1,0 +1,19 @@
+{
+    "main": {
+        "protoc_version": "39-dev",
+        "lts": false,
+        "date": "2026-12-09",
+        "languages": {
+            "cpp": "8.39-dev",
+            "csharp": "3.39-dev",
+            "java": "5.39-dev",
+            "javascript": "3.39-dev",
+            "objectivec": "5.39-dev",
+            "php": "5.39-dev",
+            "python": "8.39-dev",
+            "ruby": "4.39-dev",
+            "rust": "0.39-dev",
+            "legacy_rust": "4.39-dev"
+        }
+    }
+}
