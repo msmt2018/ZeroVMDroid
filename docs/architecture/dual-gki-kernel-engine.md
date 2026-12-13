@@ -149,3 +149,8 @@ kernel/
 ```
 
 仓库提交只保存工程配置、补丁、manifest、脚本和锁文件。完整上游源码通过手动 GitHub Actions 同步并作为 workflow artifact 下载到项目根目录；不把多 GB 上游树写入 Git 普通历史。若后续决定长期托管源码镜像，应单独评估 Git LFS/存储成本、上游许可证和更新策略。
+
+
+## 关联的免 Root GSI 总体方案
+
+- [双内核引擎与免 Root GSI 虚拟化总体方案](docs/architecture/zero-root-gsi-virtualization-overall-plan.md)
