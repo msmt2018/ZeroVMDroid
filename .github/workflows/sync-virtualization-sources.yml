@@ -79,7 +79,8 @@ jobs:
           mkdir -p virtualization/upstream
           git clone --no-tags https://github.com/quic/gunyah-hypervisor.git virtualization/upstream/gunyah-hypervisor
           git clone --no-tags https://github.com/quic/gunyah-resource-manager.git virtualization/upstream/gunyah-resource-manager
-          for d in virtualization/upstream/gunyah-hypervisor virtualization/upstream/gunyah-resource-manager; do
+          git clone --no-tags https://github.com/quic/gunyah-c-runtime.git virtualization/upstream/gunyah-c-runtime
+          for d in virtualization/upstream/gunyah-hypervisor virtualization/upstream/gunyah-resource-manager virtualization/upstream/gunyah-c-runtime; do
             git -C "$d" rev-parse HEAD
             test -s "$d/LICENSE"
           done
@@ -110,6 +111,7 @@ jobs:
             echo "ack_project_count=$(wc -l < kernel/upstream/ack/.zerodroid-revisions.tsv)"
             echo "gunyah_hypervisor_commit=$(git -C virtualization/upstream/gunyah-hypervisor rev-parse HEAD)"
             echo "gunyah_resource_manager_commit=$(git -C virtualization/upstream/gunyah-resource-manager rev-parse HEAD)"
+            echo "gunyah_c_runtime_commit=$(git -C virtualization/upstream/gunyah-c-runtime rev-parse HEAD)"
             echo "aosp_virtualization_commit=$(git -C virtualization/upstream/aosp-virtualization rev-parse HEAD)"
           } | tee kernel/source-lock/virtualization-source-lock.env
           cp kernel/upstream/ack/.zerodroid-manifest.xml kernel/source-lock/
@@ -119,7 +121,7 @@ jobs:
             echo "- ACK/GKI: ${KERNEL_BRANCH}"
             echo "- AOSP AVF/pvmfw: ${AOSP_BRANCH}"
             echo "- KVM/Stage-2/VGIC/IOMMU/SMMU source: ACK/GKI kernel tree"
-            echo "- Gunyah hypervisor and RM: complete Git checkouts"
+            echo "- Gunyah hypervisor, Resource Manager and C Runtime: complete Git checkouts"
             echo "- GenieZone kernel driver/UAPI: included only when present in selected ACK/GKI manifest; no substitute UAPI is generated"
             echo "- Source lock: kernel/source-lock/virtualization-source-lock.env"
           } >> "${GITHUB_STEP_SUMMARY}"
