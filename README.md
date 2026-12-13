@@ -6,6 +6,7 @@
 - [源码地图、模块职责与依赖索引](docs/development/SOURCE_CODE_MAP.md)
 - [ROM 分区与 Guest 虚拟化技术手册](docs/architecture/rom-partition-virtualization-handbook.md)
 - [Guest 启动、实时渲染与 Session Activity 完整规划](docs/architecture/guest-display-runtime-session-activity-plan.md)
+- [DroidVM 上游源码研究与边界说明](docs/research/DROIDVM_RESEARCH_NOTES.md)
 
 
 **面向 Android 手机端的免 Root Android 虚拟化与兼容运行时**
