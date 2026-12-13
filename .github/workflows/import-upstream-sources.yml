@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/import-upstream-sources.yml'
+      - 'sources/upstream-repositories.tsv'
   workflow_dispatch:
     inputs:
       target_branch:
@@ -21,17 +22,79 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  import:
-    name: Clone and upload source repositories
+  prepare:
+    name: Generate repository matrix
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    outputs:
+      matrix: ${{ steps.matrix.outputs.repositories }}
     steps:
       - name: Checkout target branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target_branch }}
-          fetch-depth: 0
+          ref: ${{ inputs.target_branch || github.ref_name || 'main' }}
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            sources/upstream-repositories.tsv
+
+      - name: Build matrix from manifest
+        id: matrix
+        shell: python
+        run: |
+          import json
+          import os
+
+          manifest = "sources/upstream-repositories.tsv"
+          repositories = []
+          with open(manifest, "r", encoding="utf-8") as stream:
+              for line_number, line in enumerate(stream, 1):
+                  line = line.rstrip("\\n")
+                  if not line or line.startswith("#"):
+                      continue
+                  fields = line.split("\\t", 2)
+                  if len(fields) < 2 or not fields[0] or not fields[1]:
+                      raise SystemExit(f"Invalid manifest row {line_number}: {line!r}")
+                  name, url = fields[0], fields[1]
+                  description = fields[2] if len(fields) > 2 else ""
+                  if not all(c.isalnum() or c in "._-" for c in name):
+                      raise SystemExit(f"Invalid repository key at row {line_number}: {name}")
+                  repositories.append({"name": name, "url": url, "description": description})
+
+          if not repositories:
+              raise SystemExit("Manifest contains no repositories")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("repositories=" + json.dumps(repositories, separators=(",", ":")) + "\\n")
+          print(f"Prepared {len(repositories)} independent repository jobs")
+
+  import:
+    name: Clone, upload, and clean — ${{ matrix.repository.name }}
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        repository: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      GIT_TERMINAL_PROMPT: "0"
+      TARGET_BRANCH: ${{ inputs.target_branch || github.ref_name || 'main' }}
+      REPOSITORY_NAME: ${{ matrix.repository.name }}
+      REPOSITORY_URL: ${{ matrix.repository.url }}
+      REPOSITORY_DESCRIPTION: ${{ matrix.repository.description }}
+    steps:
+      - name: Checkout only this repository's destination
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_branch || github.ref_name || 'main' }}
+          fetch-depth: 1
+          filter: blob:none
           persist-credentials: true
+          sparse-checkout: |
+            .gitattributes
+            sources/upstream-repositories.tsv
+            third_party/upstream/${{ matrix.repository.name }}
 
       - name: Install Git LFS and transfer utilities
         run: |
@@ -41,91 +104,124 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Clone each upstream repository and commit its actual files
+      - name: Clone, materialize, commit, push, and clean repository
         shell: bash
-        env:
-          GIT_TERMINAL_PROMPT: "0"
-          TARGET_BRANCH: ${{ inputs.target_branch || github.ref_name || 'main' }}
         run: |
           set -Eeuo pipefail
 
-          manifest="sources/upstream-repositories.tsv"
+          name="$REPOSITORY_NAME"
+          url="$REPOSITORY_URL"
+          description="$REPOSITORY_DESCRIPTION"
           root="third_party/upstream"
-          work="$RUNNER_TEMP/upstream-clones"
-          mkdir -p "$root" "$work"
+          dst="$root/$name"
+          work="$RUNNER_TEMP/upstream-clone-$name"
+          src="$work/source"
 
-          [[ -f "$manifest" ]] || { echo "::error::Missing $manifest"; exit 1; }
+          cleanup() {
+            status=$?
+            echo "::group::Cleanup $name"
+            rm -rf "$work"
+            sudo apt-get clean || true
+            sudo rm -rf /var/lib/apt/lists/* || true
+            echo "Temporary clone and package cache cleaned (exit=$status)."
+            echo "::endgroup::"
+            exit "$status"
+          }
+          trap cleanup EXIT
 
-          while IFS=$'\t' read -r name url description; do
-            [[ -z "${name:-}" || "$name" == \#* ]] && continue
-            [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || { echo "::error::Invalid repository key: $name"; exit 1; }
+          [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || {
+            echo "::error::Invalid repository key: $name"
+            exit 1
+          }
 
-            src="$work/$name"
-            dst="$root/$name"
-            echo "::group::Clone and import $name"
+          mkdir -p "$work" "$root"
+          rm -rf "$src" "$dst"
+          echo "::group::Clone upstream $name"
 
-            rm -rf "$src"
-            # Full Git clone: no --depth/--filter. Recursively fetch nested submodules.
-            git clone --recurse-submodules --jobs 8 -- "$url" "$src"
-            git -C "$src" submodule sync --recursive
-            git -C "$src" submodule update --init --recursive
+          # Each matrix job clones exactly one upstream repository.
+          # Keep submodule concurrency modest to avoid disk and network spikes.
+          git clone --recurse-submodules --jobs 2 -- "$url" "$src"
+          git -C "$src" submodule sync --recursive
+          git -C "$src" submodule update --init --recursive
 
-            # Fetch LFS objects for the main repository and nested submodules.
-            git -C "$src" lfs pull || true
-            git -C "$src" submodule foreach --recursive 'git lfs pull || true'
+          # LFS failures are fatal: the imported tree must contain real source objects,
+          # not unresolved LFS pointer files.
+          git -C "$src" lfs pull
+          git -C "$src" submodule foreach --recursive 'git lfs pull'
 
-            [[ "$(git -C "$src" rev-parse --is-shallow-repository)" == "false" ]] || {
-              echo "::error::Unexpected shallow clone: $name"; exit 1;
-            }
+          [[ "$(git -C "$src" rev-parse --is-shallow-repository)" == "false" ]] || {
+            echo "::error::Unexpected shallow clone: $name"
+            exit 1
+          }
 
-            commit="$(git -C "$src" rev-parse HEAD)"
-            mkdir -p "$dst"
-            # Copy the real checked-out source, including nested submodule working trees,
-            # while excluding all Git internals (.git directories and submodule pointer files).
-            rsync -a --delete --exclude='.git' "$src/" "$dst/"
+          commit="$(git -C "$src" rev-parse HEAD)"
+          mkdir -p "$dst"
+          rsync -a --delete --exclude='.git' "$src/" "$dst/"
 
-            cat > "$dst/UPSTREAM.md" <<EOF
+          cat > "$dst/UPSTREAM.md" <<EOF
           # Upstream source snapshot: $name
 
           - Repository: $url
           - Imported commit: $commit
           - Description: $description
-          - Import method: full Git clone with recursive submodule checkout
-          - Storage: source files are materialized in this repository; Git metadata is not copied.
+          - Import method: full Git clone with recursive submodule checkout and Git LFS materialization
+          - Storage: actual source files are materialized in this repository; Git metadata is not copied.
           - Refresh: run the Download and import upstream source trees workflow.
           EOF
 
-            # Track unusually large individual upstream files with Git LFS.
-            while IFS= read -r -d '' file; do
-              size="$(stat -c '%s' "$file")"
-              if (( size > 90 * 1024 * 1024 )); then
-                rel="${file#"$dst/"}"
-                git lfs track "$dst/$rel"
-              fi
-            done < <(find "$dst" -type f -not -path '*/.git/*' -print0)
-
-            git add -A -- "$dst"
-            if [[ -f .gitattributes ]]; then git add .gitattributes; fi
-            # Preserve upstream source bytes verbatim; upstream files may intentionally contain trailing whitespace.
-            if git diff --cached --quiet; then
-              echo "No source changes for $name."
-            else
-              git commit -m "vendor: import $name source snapshot"
-              git push origin "HEAD:$TARGET_BRANCH"
+          # Put LFS rules inside this repository's own destination directory to
+          # prevent concurrent matrix jobs from modifying the shared root .gitattributes.
+          : > "$dst/.gitattributes"
+          while IFS= read -r -d '' file; do
+            [[ "$file" == "$dst/.gitattributes" ]] && continue
+            size="$(stat -c '%s' "$file")"
+            if (( size > 90 * 1024 * 1024 )); then
+              rel="${file#"$dst/"}"
+              printf '%s filter=lfs diff=lfs merge=lfs -text\\n' "$rel" >> "$dst/.gitattributes"
             fi
+          done < <(find "$dst" -type f -not -path '*/.git/*' -print0)
 
-            echo "Imported $name at $commit"
-            echo "::endgroup::"
-            rm -rf "$src"
-          done < "$manifest"
+          git add -A -- "$dst"
+          if git diff --cached --quiet; then
+            echo "No source changes for $name."
+          else
+            git commit -m "vendor: import $name source snapshot"
 
-      - name: Verify imported source directories
+            # Matrix jobs push concurrently. Rebase this directory-only commit on
+            # the newest target branch and retry transient non-fast-forward races.
+            pushed=false
+            for attempt in $(seq 1 12); do
+              git fetch origin "$TARGET_BRANCH"
+              if ! git rebase FETCH_HEAD; then
+                git rebase --abort || true
+                echo "::warning::Rebase conflict for $name on attempt $attempt"
+                sleep $((attempt < 6 ? attempt * 2 : 12))
+                continue
+              fi
+
+              if git push origin "HEAD:$TARGET_BRANCH"; then
+                pushed=true
+                break
+              fi
+
+              echo "::warning::Push race for $name on attempt $attempt"
+              sleep $((attempt < 6 ? attempt * 2 : 12))
+            done
+
+            [[ "$pushed" == "true" ]] || {
+              echo "::error::Could not push $name after 12 retries"
+              exit 1
+            }
+          fi
+
+          # Verify imported payload and metadata before job cleanup.
+          test -s "$dst/UPSTREAM.md"
+          test "$(find "$dst" -type f | wc -l)" -gt 1
+          echo "Imported $name at upstream commit $commit"
+          echo "::endgroup::"
+
+      - name: Verify upload
         if: success()
         run: |
-          set -Eeuo pipefail
-          while IFS=$'\t' read -r name url description; do
-            [[ -z "${name:-}" || "$name" == \#* ]] && continue
-            test -s "third_party/upstream/$name/UPSTREAM.md"
-            test "$(find "third_party/upstream/$name" -type f | wc -l)" -gt 1
-            echo "OK: $name"
-          done < sources/upstream-repositories.tsv
+          echo "Repository job completed: ${{ matrix.repository.name }}"
+          echo "Source directory was committed and pushed to ${{ inputs.target_branch || github.ref_name || 'main' }}."
