@@ -1243,3 +1243,89 @@ native/guest64/build.sh 逐 tag 进入对应目录，使用 NDK clang 静态构�
 - [ ] 为 0113 daemon mode 加 boot readiness gate、runtime health check、RPC timeout 和 daemon crash fail-closed 行为。
 - [ ] 验证 daemon mode 的每条 execve/re-exec/script interpreter 路径均应用 domain transition；缺少 file label、policy load fail 或 context lookup fail 时的语义必须明确。
 - [ ] 对 QEMU aemusel_client.c SCM_RIGHTS 处理检查 MSG_CTRUNC、多 FD、异常 ancillary、FD close 和 reconnect；对 RPC payload 长度/操作码做 fuzz。
+
+
+---
+
+## 24. 第十一阶段：Guest preload shim 的剩余实现与设备协议
+
+### 24.1 aemushim.c 是多个系统调用兼容层的总入口
+
+已完整读取 native/guestshim/aemushim.c（1,651 行）并抽取函数/调用入口。
+
+- 32-bit ARM bionic Guest 的 LD_PRELOAD library，使用 -nostdlib 与 raw syscalls，只依赖 guest environ 和少量符号。
+- 文件头明确：mount/umount/swapon/reboot/settimeofday 等 Host app seccomp 禁止的接口会被替换为成功/no-op；Guest 认为操作完成，但 Host kernel 并没有执行。
+- 处理 execve/execv/execvp 的 #! script interpreter；兼容 Guest /proc/self/fd、maps、cmdline、meminfo、storage、OOM 和 Host path hiding。
+- 包含对 Binder transaction ordering/ownership 的补偿逻辑、Power HAL requests、MTK devmap ioctl、input/vibration/trackball、netmgr、Bluetooth UART/socket 和 Windows Project A ADSS 的 include hooks。
+- 它不是一份小型 libc；是跨 syscall/ioctl/fd/socket 语义的兼容总层，任何新增 hook 都可能影响所有 Guest 进程。
+- mount()/umount()/swapon()/reboot() 等 no-op 成功语义与 QEMU patch 的 mount/umount interception 需要按实际加载顺序核对，避免双重拦截或错误返回值。
+
+### 24.2 mtkdrvb.h：为 MediaTek 驱动提供寄存器值模拟
+
+已阅读 native/guestshim/mtkdrvb.h。
+
+- 目标 MT6589 firmware 的 libmtk_drvb.so；open /dev/devmap 后通过 ioctl 0x80046401 读取寄存器 index/value。
+- 对特定 register index 返回符合该驱动自检条件的值（chip code bits 8..15 为 0x64/0x65；另一个寄存器 bits 0x388 匹配 0x80/0x88）。
+- 对 /dev/mtk_disp 的检查通过特定位跳过。
+- 这是设备身份/寄存器兼容模拟，不是实际 MediaTek devmap driver；任何使用这些寄存器值进行硬件安全判断的 Guest 代码都可能被误导。
+
+### 24.3 trackball.h：socket-backed evdev trackball
+
+已阅读 native/guestshim/trackball.h。
+
+- 对 /dev/input/aemu-trackball open 时连接 Host /dev/aemu_trackball socket。
+- 用 socket peer name 识别 descriptor，使 dup/fork/close 后仍能确认其属于 trackball，而非仅用 fd number。
+- ioctl 回答 evdev device capability / identity；read/poll/epoll/select 由真实 socket readiness 提供。
+- 这是 Host input event bridge，不是 Guest Kernel input driver。
+
+### 24.4 vibration.h：Legacy vibrator 请求桥接
+
+已阅读 native/guestshim/vibration.h。
+
+- 将旧 vibrator API 请求转换为 VIB1 12-byte packet，发送到 Host /dev/aemu_vibrator。
+- 每次请求建立独立 SOCK_STREAM connection，发送 op + milliseconds 并等待 Host ack，保持顺序语义。
+- 使用 poll 重试限制等待时间，避免永久阻塞 Guest。
+- 它是 host haptic service bridge，不实现 Android vibrator kernel driver 或现代 AIDL Vibrator HAL。
+
+### 24.5 btsock.h：BlueZ 4 Guest Bluetooth socket / HCI UART bridge
+
+已阅读 native/guestshim/btsock.h。
+
+- 面向 Android 2.3–4.1 BlueZ 4 Guest；Host Android kernel 拒绝 app 的 AF_BLUETOOTH，Guest 本身也没有 Bluetooth kernel。
+- Guest 的 AF_BLUETOOTH socket 被转换成 Unix socket；data channel 传 HCI events / RFCOMM bytes，control channel /dev/aemu_btctl 处理 bind/connect/listen/ioctl/options。
+- 用 abstract Unix peer name token 识别 socket，支持 fork/dup/close 后重新识别。
+- 对 Broadcom BT UART firmware，/dev/ttyHS0 转成 H4 byte stream socket；baud/flow-control/flush 等 terminal ioctl 被兼容处理。
+- Host app 的 BlueZKernel.kt 负责控制器/协议后端；这不是 Linux Bluetooth stack 或 HCI kernel driver 的完整 Guest 实现。
+- README/头部声明没有 Host service 时连接失败后回退真实 syscall；需要验证 fallback 是否可能意外访问 Host Bluetooth socket，以及 token 的权限/伪造防护。
+
+### 24.6 property-client.h：同步 legacy Android property set ACK
+
+已阅读 native/guestshim/property-client.h。
+
+- 将 Android 2.x–4.x __system_property_set 改为同步 Unix socket request/ack，Host 侧 socket close 代表 property write completion。
+- 默认 timeout 5000 ms；避免旧 property protocol 250 ms best-effort ACK 早于 Host publish sys.settings_*_version，造成 Guest Settings 缓存负值。
+- 明确规定 timeout 不得报告写入完成。
+- 这是 Guest property client compatibility adapter；仍需核对 key/value 长度、Host property service authorization、并发写入排序和 property area generation。
+
+### 24.7 true.S：空 iptables/ip6tables 替代程序
+
+已阅读 native/guestshim/true.S。
+
+- 只有 _start，直接 exit(0)。
+- 用来替代 Android Guest 的 iptables/ip6tables，因为当前 QEMU/native engine 没有真正的 Guest netfilter kernel；netd 将 iptables 失败视为 NetworkManagementService 致命错误。
+- 这只让初始化检查通过；不创建防火墙规则、NAT、filter table 或真实网络隔离。
+- Guest VPN/firewall/NetworkPolicy 行为不能据此认为已实现。
+
+### 24.8 本阶段结论
+
+这些 shim 将 Guest OS 期待的 kernel API 语义映射到 Host socket、文件、daemon 或 no-op。它们的价值在于让旧 Android userspace 能在没有 Guest Kernel 的进程模型里继续启动；代价是部分成功返回不代表真实副作用。对 ZeroDroid 的真正 VM，应该把需要的能力移入 Guest Kernel/virtual device model，而不是继续扩大 syscall faker。
+
+## 25. 下一阶段剩余工作
+
+- [ ] 对 aemushim.c 每个 exported libc symbol 建立 hook table：原始 syscall、触发条件、真实 Host syscall 是否执行、成功/失败语义、调用模块。
+- [ ] 对 aemushim.c 内 Binder ordering workaround 与 binderguard_core.h 统一审计，检查不同 Guest Binder daemon 版本的 protocol 7/transaction layout。
+- [ ] 对 adss.h + adss_gl.h + adss_gl2.h 的 Host implementation / JNI entrypoint / socket lifecycle 做全链路 source trace。
+- [ ] 对 btsock.h 控制包、token、HCI UART、accept/close/dup/fork 状态机做 fuzz 和 Bluetooth host service integration test。
+- [ ] 对 mtkdrvb.h 的模拟寄存器值标注适用 firmware build fingerprint，防止误用于其他 MTK SoC。
+- [ ] 对 property-client.h 的 Host property server 端实现、ack 时序、权限和超时行为做端到端验证。
+- [ ] 对所有 no-op kernel APIs 建立 manifest，区分“兼容成功”与“真实功能已实现”，避免 UI/ROM capability reports 过度承诺。
