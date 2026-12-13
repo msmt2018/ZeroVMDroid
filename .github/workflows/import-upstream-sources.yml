@@ -48,10 +48,10 @@ jobs:
           repositories = []
           with open(manifest, "r", encoding="utf-8") as stream:
               for line_number, line in enumerate(stream, 1):
-                  line = line.rstrip("\\n")
+                  line = line.rstrip("\n")
                   if not line or line.startswith("#"):
                       continue
-                  fields = line.split("\\t", 2)
+                  fields = line.split("\t", 2)
                   if len(fields) < 2 or not fields[0] or not fields[1]:
                       raise SystemExit(f"Invalid manifest row {line_number}: {line!r}")
                   name, url = fields[0], fields[1]
@@ -64,7 +64,7 @@ jobs:
               raise SystemExit("Manifest contains no repositories")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("repositories=" + json.dumps(repositories, separators=(",", ":")) + "\\n")
+              output.write("repositories=" + json.dumps(repositories, separators=(",", ":")) + "\n")
           print(f"Prepared {len(repositories)} independent repository jobs")
 
   import:
@@ -177,7 +177,7 @@ jobs:
             size="$(stat -c '%s' "$file")"
             if (( size > 90 * 1024 * 1024 )); then
               rel="${file#"$dst/"}"
-              printf '%s filter=lfs diff=lfs merge=lfs -text\\n' "$rel" >> "$dst/.gitattributes"
+              printf '%s filter=lfs diff=lfs merge=lfs -text\n' "$rel" >> "$dst/.gitattributes"
             fi
           done < <(find "$dst" -type f -not -path '*/.git/*' -print0)
 
