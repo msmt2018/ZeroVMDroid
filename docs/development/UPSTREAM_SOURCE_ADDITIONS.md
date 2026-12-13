@@ -1,0 +1,78 @@
+# Upstream Source Additions and Import Notes
+
+This document records the additional source trees requested for ZeroDroid. The import workflow stores source snapshots under `third_party/upstream/<manifest-key>/`, with an `UPSTREAM.md` containing the actual checked-out commit.
+
+## Newly registered sources
+
+| Manifest key | Upstream | Intended research/use |
+|---|---|---|
+| `AEmulator-main` | [uxazu/AEmulator](https://github.com/uxazu/AEmulator) | Firmware import, legacy guest compatibility and device behavior reference. Not a production execution backend. |
+| `AEmulator-Plus-main` | [somerandomusernam2/AEmulator-Plus](https://github.com/somerandomusernam2/AEmulator-Plus) | Fork-specific firmware and runtime research. Its build notes distinguish app builds from engine prebuilts. |
+| `anbox-master` | [anbox/anbox](https://github.com/anbox/anbox) | Linux namespace/container lifecycle, host daemon and guest integration reference. Archived upstream. |
+| `anbox-modules-master` | [anbox/anbox-modules](https://github.com/anbox/anbox-modules) | Historical Binder/ashmem kernel module reference. Do not assume these modules are suitable for current Android kernels. |
+| `iDroid-main` | [tiann/iDroid](https://github.com/tiann/iDroid) | arm64 kernel-compatibility and syscall/interface adaptation research; not an Android Guest implementation. |
+| `minijail-refs_heads_main` | [Android external/minijail](https://android.googlesource.com/platform/external/minijail) | Process sandboxing, namespace and seccomp policy reference. |
+| `native-refs_heads_main` | [Android frameworks/native](https://android.googlesource.com/platform/frameworks/native) | Android native platform interfaces, Binder, graphics, input and windowing source. |
+| `native-refs_heads_main-libs-binder` | Same repository, `libs/binder` subtree | Focused Binder source snapshot, imported separately using sparse checkout. |
+| `proot-master` | [proot-me/PRoot](https://github.com/proot-me/PRoot) | ptrace-based userspace path/syscall compatibility reference. It is not a VM or hardware isolation boundary. |
+| `RedMagicEMU-main` | [poohpiggy/RedMagicEMU](https://github.com/poohpiggy/RedMagicEMU) | Device-specific Android VM, Vulkan and media acceleration research. |
+| `virtio-media-main` | [chromeos/virtio-media](https://github.com/chromeos/virtio-media) | VirtIO media protocol, guest driver and host virtual-device reference for camera/codec/V4L2 classes. |
+| `waydroid-main` | [waydroid/waydroid](https://github.com/waydroid/waydroid) | Modern Android container lifecycle, namespace and integration reference. |
+| `go-x-arch` | [go.googlesource.com/arch](https://go.googlesource.com/arch) | Go architecture metadata and instruction encoders/decoders. Useful for binary/ISA inspection tooling; not a required VM execution engine. |
+| `xxhash` | [Cyan4973/xxHash](https://github.com/Cyan4973/xxHash) | Fast non-cryptographic content hashing for caches and integrity indexing. Never use as a cryptographic authenticity primitive. |
+| `opencl-icd-loader-headers` | [KhronosGroup/OpenCL-ICD-Loader](https://github.com/KhronosGroup/OpenCL-ICD-Loader) | OpenCL ICD loader source. |
+| `opencl-headers` | [KhronosGroup/OpenCL-Headers](https://github.com/KhronosGroup/OpenCL-Headers) | OpenCL API headers paired with the ICD loader. |
+| `mbedtls` | [Mbed-TLS/mbedtls](https://github.com/Mbed-TLS/mbedtls) | TLS and cryptographic primitives where a separately reviewed TLS implementation is needed. |
+
+## Pinned ANGLE ESSL compiler source
+
+The existing `angle` source entry is pinned to:
+
+```text
+Repository: https://github.com/google/angle.git
+Revision:   a03f7cbe9746a577b50629b78f10505744a40291
+```
+
+The ANGLE ESSL compiler implementation is part of the ANGLE source tree, principally under:
+
+- `src/compiler/translator/` — ESSL parsing/translation, AST and shader translation passes.
+- `src/compiler/preprocessor/` — shader preprocessor.
+- `src/libANGLE/` — GL/EGL-facing state and shader/program integration.
+- `src/libANGLE/renderer/` — renderer/backend integration.
+
+The exact compiler target, generated sources and build dependencies must be taken from the pinned revision's GN/build files; do not copy only the translator directory and assume it is independently buildable. The requested `angle-native-image-compiler.txt` filename was mentioned, but no file with that content was attached. This note therefore records the source location and pin, not a fabricated copy of that file.
+
+## License and notice handling
+
+- **ANGLE:** retain the upstream BSD-style license, copyright notices and third-party notices. The revision is a source pin, not a license grant beyond the upstream terms.
+- **xxHash:** the supplied notice identifies the BSD 2-Clause license and copyright © 2012–2021 Yann Collet. Preserve the notice and disclaimer.
+- **OpenCL ICD Loader / OpenCL-Headers:** the supplied license text identifies Apache-2.0 and Khronos Group copyright. Include the license and required NOTICE/attribution material with redistributed source or binaries.
+- **Mbed TLS:** the supplied notice identifies a dual `Apache-2.0 OR GPL-2.0-or-later` license. Record the selected license for each distributed build; do not silently treat it as Apache-only.
+- **Anbox, Waydroid, PRoot and other imported projects:** license obligations are repository-specific. Import the original LICENSE/COPYING/NOTICE files unchanged and audit transitive dependencies before linking or redistributing.
+
+The supplied OpenCL and Mbed TLS license texts are retained as source evidence in the conversation attachments; they are not substitutes for the complete upstream license files in each imported repository.
+
+## Runtime architecture boundaries
+
+These repositories are references and source inputs, not interchangeable backends:
+
+- Anbox and Waydroid are Linux container-oriented projects. They share the host kernel and must not be represented as independent Guest Kernel VMs.
+- PRoot uses ptrace-based syscall/path mediation. It does not provide a hardware virtualization boundary, independent guest kernel, or pKVM isolation.
+- Minijail is a sandboxing launcher/library for processes. It is useful for defense-in-depth but is not a complete hostile-code sandbox by itself.
+- Binder source in `frameworks/native/libs/binder` is userspace IPC code; it does not replace the Binder kernel driver or Guest Binder device.
+- VirtIO Media is a protocol/device implementation reference. It requires matching host and guest implementations and a compatible V4L2/media pipeline.
+- AEmulator and its forks are research references only. Any QEMU-derived code is excluded from ZeroDroid's production VMM core by project policy.
+- Go `x/arch` and xxHash are supporting libraries/tools, not VM execution engines.
+- ANGLE ESSL compiler is a shader translation/compiler component, not a native image compiler for ROM/partition images.
+
+## Import workflow behavior
+
+The manifest format supports optional fields:
+
+```text
+name<TAB>clone-url<TAB>description[<TAB>revision[<TAB>sparse-path]]
+```
+
+Each manifest row is handled by its own matrix job. The job clones only its assigned upstream, checks out the pinned revision when present, optionally uses sparse checkout for the requested subtree, materializes Git LFS objects, commits the source snapshot, pushes it to the target branch, and removes its temporary clone through an EXIT cleanup trap. The native Binder subtree uses sparse checkout to avoid storing a second full frameworks/native tree.
+
+A successful workflow run is required before treating these repositories as downloaded and present in `third_party/upstream`.
