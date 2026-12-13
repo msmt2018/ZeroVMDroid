@@ -1,9 +1,6 @@
 name: Build Host GKI and Guest Kernel with Kleaf
 
 on:
-  workflow_run:
-    workflows: ["Sync virtualization and isolation sources"]
-    types: [completed]
   workflow_dispatch:
     inputs:
       source_run_id:
@@ -21,12 +18,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: dual-kleaf-${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
+  group: dual-kleaf-${{ inputs.source_run_id }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'feat/kleaf-dual-config-and-soc-profiles') }}
     name: Build ${{ matrix.role }} ARM64 kernel
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -53,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || github.ref }}
+          ref: ${{ github.ref }}
           fetch-depth: 1
 
       - name: Download source bundle
@@ -61,7 +57,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}
+          run-id: ${{ inputs.source_run_id }}
           pattern: zerodroid-virtualization-sources-*
           path: source-bundle
           merge-multiple: true
@@ -87,7 +83,7 @@ jobs:
       - name: Query Kleaf targets and resolve configuration
         shell: bash
         env:
-          TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.bazel_dist_target || '//common:kernel_aarch64_dist' }}
+          TARGET: ${{ inputs.bazel_dist_target }}
           CONFIG_TARGET: ${{ matrix.config_target }}
           FRAGMENT_LABEL: ${{ matrix.fragment_label }}
           OUTPUT: ${{ matrix.output }}
@@ -146,7 +142,7 @@ jobs:
             echo "role=$ROLE"
             echo "target=$TARGET"
             echo "config_fragment=$FRAGMENT"
-            echo "source_run_id=${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.source_run_id }}"
+            echo "source_run_id=${{ inputs.source_run_id }}"
             echo "workflow_run_id=$GITHUB_RUN_ID"
             echo "commit=$GITHUB_SHA"
             echo "built_at_utc=$(date -u +%FT%TZ)"
