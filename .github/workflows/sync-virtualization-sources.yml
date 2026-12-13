@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: virtualization-source-sync-${{ inputs.kernel_manifest_branch }}-${{ inputs.aosp_branch }}
+  group: virtualization-source-sync-${{ inputs.kernel_manifest_branch || 'common-android16-6.12' }}-${{ inputs.aosp_branch || 'android16-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -50,8 +50,8 @@ jobs:
       - name: Validate refs
         shell: bash
         env:
-          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch }}
-          AOSP_BRANCH: ${{ inputs.aosp_branch }}
+          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch || 'common-android16-6.12' }}
+          AOSP_BRANCH: ${{ inputs.aosp_branch || 'android16-release' }}
         run: |
           set -Eeuo pipefail
           [[ "${KERNEL_BRANCH}" =~ ^[A-Za-z0-9._/-]+$ ]]
