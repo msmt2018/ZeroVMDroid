@@ -588,3 +588,129 @@ README 称这些 vendor 源码为 unmodified upstream sources，并标明每个�
 - [ ] 逐项核验 TUN protocol 中 UID/PID、接口配置消息的可信来源；验证 socket 0666 在真实运行路径中的可达性。
 - [ ] 阅读并测试 `tund/stack.c` 的完整 TCP/UDP 状态机、超时、重传、buffer limits、checksum 和 malformed packet handling。
 - [ ] 为 `aemu_selinux` 和 `tund` 建立独立的 ASan/UBSan/fuzz target，并在实际 Android Guest 场景完成 VPN / enforcing / fork/exec 测试。
+
+
+---
+
+## 13. 第五阶段：Telephony / GNSS / Power / NPU / Light / SoundTrigger / HIDL compatibility
+
+### 13.1 Radio HIDL：自定义 hwbinder Parcel 实现的虚拟 modem
+
+已阅读：native/radiohal/radio_service.c、radio_binder.h、radio_emit.h、build-service-zig.sh。
+
+- radio_binder.h 自行定义 Binder transaction、flat_binder_object、binder_buffer_object、HIDL parcel、hwbinder ioctl 结构和辅助函数；没有依赖 libhidl / C++。
+- radio_service.c 注册 Android Radio HIDL 1.0–1.4、Radio Config 1.0/1.1 以及 Samsung SecBridge 兼容服务；处理 response/indication callback、death notification、slot 选择、数据连接、SIM/注册状态等。
+- radio_emit.h 根据 /vendor/etc/aemu-radio.conf 构造 SIM、ICCID、IMEI、网络注册、信号、通话、数据连接和 SMS 等状态；host 通过 /dev/socket/aemu-radio 发送 ring/SMS/cell broadcast 命令。
+- 这是 AEmulator 自己的 modem simulator，不是 Qualcomm/MediaTek modem RIL，也不连接真实基带。协议兼容层通过手写 HIDL parcel 实现，必须与对应 AOSP HIDL .hal 结构和 transaction order 做逐方法对照。
+- dual SIM 通过第二个进程/实例和第二份配置、socket 实现；并非真正多 modem hardware。
+
+### 13.2 Radio AIDL v5：接口覆盖广，但很多方法是默认值应答，不代表真实 modem 功能
+
+已阅读：native/radiohal-aidl/README.md、fetch-aidl.sh、aidlmodel.py、gen_aidl_tables.py、radio_aidl_gen.h、radio_aidl_service.c、build-service-zig.sh、tests/host_test.c、tests/verify.py。
+
+来源与生成链：
+
+- fetch-aidl.sh 从 LineageOS android_hardware_interfaces 的 lineage-24.0 分支 sparse clone radio/aidl/aidl_api，拉取冻结 AIDL v5 的七个 package（config/modem/sim/network/data/voice/messaging）。
+- aidlmodel.py 是项目自写的最小 AIDL parser，不是 AIDL compiler；只支持当前接口中用到的 package/parcelable/union/enum/interface/nested declarations/const/default 等子集。
+- gen_aidl_tables.py 生成 radio_aidl_gen.h，包含 transaction code、method response schema 和默认 parcelable 字段；生成器不是 AOSP 工具。
+- radio_aidl_service.c 使用 libbinder_ndk C API 单线程 polling，不依赖 libc++；注册七个 AIDL services，版本 5，兼容 Android 14+ / Android 17。
+- README 声称所有 203 request methods 都有 framed response，但未实现功能以默认值或 REQUEST_NOT_SUPPORTED 返回。PIN、logical channel/APDU、NV、handover、CDMA SMS、USSD 等明确 unsupported；IRadioIms / IRadioSap / legacy CDMA / 多 data-call interface 等未覆盖。
+- Host 和 Guest 通过相同配置与 socket 命令复用 HIDL modem 的模拟状态。
+- 测试用 fake libbinder_ndk 记录交易，并逐项解码 Parcel header、descriptor、response code、serial、参数、parcelable size 和尾随字节；README 明确说明只证明 Parcel framing，不证明真实 Guest 行为，且尚未设备运行。
+
+**重要结论：** “203 methods answered”只说明 transaction surface 被覆盖，不等于 203 项 telephony 功能已实现。默认空值若与 framework 状态机不匹配，仍可能引发系统行为异常；必须对实际 framework 调用序列和响应语义做设备测试。
+
+### 13.3 GNSS：一个核心状态模型 + 三种 Android HAL 前端
+
+已阅读：native/gnsshal/gps_hal.c、gnss_core.h、gnss_hidl_service.c、gnss_aidl_service.c、build-hal-zig.sh、build-services-zig.sh、tests/hal_test.c、tests/hidl_test.c、tests/aidl_test.c。
+
+- gnss_core.h 是三种前端共用的 freestanding GNSS core：连接 host GPS bridge /dev/aemu_gps，接收位置/状态，计算可见卫星、fix、NMEA 等数据；单线程 pump link。
+- gps_hal.c 提供 Android 2.3–7.1 legacy hardware/gps.h module，安装为 gps.default.so，并被 Android 8–11 的 HIDL 1.0 wrapper 使用。
+- gnss_hidl_service.c 手写 hwbinder，注册 GNSS HIDL 2.1 并提供继承接口 2.0/1.1/1.0；measurement/batching/AGNSS/config 等 extension 以 transaction failed 表示 unsupported。
+- gnss_aidl_service.c 通过 libbinder_ndk C API 注册 Android 14+ GNSS AIDL v2 IGnss/default；measurement/batching/geofence/AGNSS/config extension 均 unsupported，避免返回空 binder 让 framework 解引用。
+- 构建脚本将 legacy HAL 编译为 arm/arm64/x86/x86_64，并构建 arm64/x86_64 HIDL/AIDL service。
+- 测试分别覆盖 core/legacy HAL、HIDL fake hwbinder 和 AIDL fake binder，使用 ASan/UBSan；这仍不是设备上的 GNSS framework 集成验证。
+- 来源判断：HIDL ABI 来自 AOSP hardware/interfaces gnss HAL 结构；AIDL interface 来源为 AOSP hardware/interfaces/gnss/aidl frozen v2（源码头注释标 Apache-2.0）；具体接口 hash/commit 尚未在仓库内锁定。
+
+### 13.4 Power HAL：两代接口都只是“无真实 governor 的空后端”
+
+已阅读：native/powerhal/power_hal.c、power_service.c、build.sh、build32.sh、build-service-zig.sh、tests/test_power_service.c。
+
+- HIDL legacy power.default.so 的 init / setInteractive / powerHint / setFeature 都是 no-op；因为 Guest 没有独立 CPU governor、GPU 和 display panel，目的是让旧 power service 能正常加载模块。
+- Android 15/16/17 的 AIDL android.hardware.power.IPower/default v6 由 power_service.c 提供；报告 usesSessions=false、无 modes/boosts/session hints、无 CPU/GPU headroom；依赖这些能力的调用返回 EX_UNSUPPORTED_OPERATION。
+- 该 AIDL service 没有使用 AOSP generated code/header，而是根据 NDK Parcel layout、V6 transaction code 和反汇编的 SupportInfo layout 手工实现；对 prerelease image 的 interface version/hash 变化有兼容风险。
+- build script 使用临时空 stub shared objects 生成 DT_NEEDED/undefined symbol 项，运行时由 Guest 的 bionic/libbinder_ndk 解析；需在最终 ELF 产物核验 stub 本身未打包替代真实库。
+- 有 host fake binder 测试，但仍需要在 Android 15/16/17 framework 上验证真实事务序列。
+
+### 13.5 NPU Scheduling：明确是“无 NPU 的兼容 stub”
+
+已阅读 native/npuhal/npu_service.c 与 build-service-zig.sh。
+
+- 注册 android.hardware.npu.IScheduling/default，目的是避免 Android 17 NpuManagerService 因等待服务失败而杀死 system_server。
+- Guest 没有 NPU；所有调度/配置/回调请求都被接受但不执行实际工作，不加载模型、不调度设备。
+- 代码返回 interface version 1 / hash notfrozen，每次交易写日志。
+- 这是 framework compatibility stub，不是 NPU runtime / NNAPI driver / hardware accelerator。
+
+### 13.6 Light HAL：把 Guest 灯光请求桥接到 Host UI
+
+已阅读 native/lightshal/lights_hal.c 与 build.sh。
+
+- 为 Android 2.3–7.x legacy lights HAL；实现 hw_module_t / light_device_t 的简化 ABI。
+- set_light 将 light type、ARGB、flash mode、on/off ms 格式化为文本行，非阻塞写入 /dev/aemu_lights FIFO；Host 可显示通知 LED / 电池 LED / backlight 状态。
+- 没有 FIFO reader 时直接丢弃，不阻塞 Guest。
+- 它不是 AIDL Lights HAL，也不控制 Host 物理背光；现代 Android AIDL light service 是否被替代，仍需按各 Guest image manifest 核对。
+
+### 13.7 SoundTrigger3：AOSP 只有接口，本项目自写 stub，不是硬件实现
+
+已阅读 native/soundtrigger3-stub/README.txt、service_main.cpp、patch_atomics.py。
+
+- README 声明 Android 17 AOSP android-17.0.0_r1 有 soundtrigger3 V4 AIDL interface，但没有默认 service、init rc 或 VINTF manifest；服务、rc、manifest 是 Plus 自己编写。
+- Service 的属性/回调注册可返回成功，但模型 load/start/stop/query/set 等操作均返回 OPERATION_NOT_SUPPORTED；它没有 DSP、音频模型或真实 SoundTrigger 功能。
+- 使用 Zig + AOSP aidl compiler 编译；构建时链接空 stub libs，运行时依赖 Guest 真正库。
+- README 明确提示 Zig libc++ headers 与 AOSP libc++ ABI 可能不匹配；需要验证 ABI、SELinux domain、service_contexts 和 VINTF。
+- patch_atomics.py 依赖 pyelftools + capstone，通过检查两个 outlined atomic helper 的反汇编，替换 Zig 产生的自递归 helper 为 ldaxr/stlxr loop；它是对已发现二进制构建错误的后处理补丁，不是正常的长期编译方案。正确修复应在构建阶段使用 -mno-outline-atomics 或明确汇编实现。
+
+### 13.8 Keymaster / generic HIDL HAL host：手写 ABI 调用，风险集中在 C++ ABI 假设
+
+已阅读 native/keymaserhost/aemu-keymaster-host.c、native/halhost/aemu-hal-host.c、native/hidlcompat/hidlcompat.c。
+
+aemu-keymaster-host.c：
+
+- 是 32-bit ARM host launcher，用于 Guest 缺少可执行的 arm32 Keymaster 3.0 service binary 时，加载 android.hardware.keymaster@3.0-impl.so 和 interface library。
+- 通过 dlsym 找 HIDL_FETCH_IKeymasterDevice、registerAsService、configureRpcThreadpool、joinRpcThreadpool 等符号。
+- 手工构造 libc++ 32-bit short-string 布局传递 "default"，并依赖 ARM EABI 寄存器传参约定。
+- 这不是 Keymaster 实现，也不绕过真实 Keymaster；它只是替代原 service main 的启动胶水。libc++ ABI / mangled name / Android 版本变化都可能使其失效。
+
+aemu-hal-host.c：
+
+- 泛化的 32-bit HIDL HAL launcher，当前宏分支为 Sensors 1.0 或 Audio 2.0（可选 effect/soundtrigger）。
+- 用 dlsym 找接口库和 impl 库，调用 HIDL_FETCH_I...，再调用 mangled registerAsService。
+- 同样手工构造 32-bit libc++ std::string 和 HIDL service startup，依赖目标 firmware 的确切符号、ABI、registerAsService 返回类型和库加载范围。
+- 代码注释指出 Android 8.1 与 Android 9+ 的 configure/join RPC threadpool 符号所在库不同；实现会在 global scope / 多个库中查找。
+
+hidlcompat.c：
+
+- 导出三个人工定义的 mangled C++ symbol，补足 Android 15 firmware 的 libhidlbase.so 不再导出、但 VNDK 34 Audio HAL 7.0 impl 仍链接的函数。
+- check(false) 触发 trap；两个 log helper no-op。只预加载到目标 Audio service。
+- 这是符号兼容 shim，不是完整 libhidlbase，也不能用于任意 HIDL ABI 缺失。
+
+### 13.9 本阶段总体判断
+
+这些 HAL 的主要目标是“让 Guest Android framework 能启动并有合理的设备状态”，而不是在 Host 设备上真实提供所有硬件能力。需要把能力分类清楚：
+
+- 有真实 Host 输入/数据源的桥接：GNSS location、radio config/SMS/voice state、lights UI signal。
+- 有受限仿真的协议服务：Radio HIDL/AIDL、GNSS HIDL/AIDL。
+- 纯 no-op / unsupported compatibility service：Power、NPU Scheduling、SoundTrigger3 stub。
+- 启动胶水 / ABI compatibility：Keymaster host、generic HIDL host、hidlcompat。
+- 不应将“ServiceManager 找得到服务”误认为“对应硬件能力已经存在”。
+
+## 14. 下一阶段剩余工作
+
+- [ ] 对 HIDL Radio 的每个 transaction 与 AOSP android.hardware.radio 1.0–1.4 .hal 文件逐个核对，确认 struct sizes、pointer/buffer object offsets、callback transaction code 和 response error。
+- [ ] 对 AIDL Radio v5 锁定 LineageOS branch commit、七个 AIDL hash，验证 radio_aidl_gen.h 可确定性重生成；覆盖 203 methods 的实际 handler/default/unsupported 分类表。
+- [ ] 在 Android 17 guest 实机跑 Radio AIDL v5，验证 SIM/registration/data-call/voice/SMS/indication 和 dual SIM 状态机。
+- [ ] 对 GNSS HIDL 2.1 / AIDL v2 固定 AOSP source commit/hash，逐方法核对 callback parcelable、satellite array、location flags、NMEA timestamp 和 unsupported transaction。
+- [ ] 对 Power AIDL V6/V7 直接对照 frozen AIDL / libbinder_ndk generated code，取消依赖反汇编手工推断的 transaction/SupportInfo layout。
+- [ ] 对 NPU / SoundTrigger stub 的 VINTF declaration、service_contexts、SELinux domain、interface hash/version 做设备启动验证。
+- [ ] 对 Keymaster / generic HIDL launcher 做 32-bit ARM ABI 自动测试：mangled symbol presence、std::string layout、ARM EABI 参数、返回值、libhidltransport/libhidlbase library location。
+- [ ] 继续审计 Audio HAL、Sensors HAL、Camera HAL 3、Composer/HWC、GNSS host GPS manager、Radio host command service 和其他未完成目录。
