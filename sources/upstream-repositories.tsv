@@ -60,7 +60,7 @@ native-refs_heads_main-libs-binder	https://android.googlesource.com/platform/fra
 proot-master	https://github.com/proot-me/PRoot.git	PRoot ptrace-based userspace filesystem and syscall compatibility layer
 RedMagicEMU-main	https://github.com/poohpiggy/RedMagicEMU.git	REDMAGIC Android VM research implementation; reference only
 virtio-media-main	https://github.com/chromeos/virtio-media.git	VirtIO media protocol, guest driver and host-side virtual media devices
-waydroid-main	https://github.com/waydroid/waydroid.git	Waydroid Android container runtime; namespace and integration reference
+waydroid-main	https://github.com/Waydroid/waydroid.git	Waydroid Android container runtime; namespace and integration reference
 go-x-arch	https://go.googlesource.com/arch	Go x/arch instruction encoders, decoders and architecture metadata
 xxhash	https://github.com/Cyan4973/xxHash.git	xxHash fast non-cryptographic hashing library
 opencl-icd-loader-headers	https://github.com/KhronosGroup/OpenCL-ICD-Loader.git	Khronos OpenCL ICD loader; pair with OpenCL-Headers dependency
