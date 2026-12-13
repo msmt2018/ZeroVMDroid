@@ -719,3 +719,17 @@ CI 最少包括：
 - ANGLE 仅作为 GLES/EGL API 转换与图形执行后端；Guest GPU 虚拟化、命令传输、Scanout、Host 呈现、Capture 均保持独立模块。
 - 推荐顺序：ANGLE Android 构建 PoC → Host ANGLE + SurfaceView → Software Framebuffer 合成 → Guest Scanout → Guest Android 图形栈 → Remote GLES → Buffer Sharing/Fence 优化。
 - 当前状态：PLANNED，尚未代表已构建或集成 ANGLE。
+
+
+## DroidVM 上游参考实现与多 Hypervisor 研究
+
+DroidVM 已纳入外部源码研究清单，固定 revision 为 5412389651e3077bbac2614c1f8ab269d2d97c4a。源码目标路径为 third_party/upstream/DroidVM-master/，由独立工作流执行完整克隆、递归 submodule 初始化和 Git LFS 物化。研究规格见 docs/research/DROIDVM_RESEARCH_NOTES.md。
+
+研究优先级：
+1. Gunyah、GenieZone、Linux KVM 的 Host capability probe 和 VM lifecycle 差异。
+2. App ↔ privileged daemon IPC、最小权限操作和故障恢复。
+3. VMM 设备模型、VirtIO、Guest RAM、IRQ、vCPU 和退出处理。
+4. 磁盘镜像、COW、快照、NAT/bridge、VirtFS、显示与输入。
+5. Android GSI Guest 的额外启动要求：Guest Kernel/GKI、DTB、ramdisk、Binder、SELinux、VINTF/HAL、AVB 和 Android 图形栈。
+
+边界：DroidVM 上游包含 crosvm 与 QEMU。ZeroDroid 只借鉴架构、协议和测试方法；QEMU 不进入 ZeroDroid 生产执行核心。任何代码复用须单独审查 GPL-3.0、子模块许可证、依赖闭包和架构适配。源码导入不等于 ZeroDroid 功能集成。
