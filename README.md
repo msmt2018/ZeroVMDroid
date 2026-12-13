@@ -763,3 +763,7 @@ The repository currently has no root Android Gradle app/module configuration. Th
 - [Host GKI Engine 配置边界](kernel/host-gki/README.md)
 - [Guest Kernel Engine 配置边界](kernel/guest-kernel/README.md)
 - 手动工作流：`.github/workflows/sync-ack-gki-kernels.yml`（在 Actions 中运行后下载完整源码 artifact）。
+
+## 免 Root GSI 虚拟化总体方案
+
+- [双内核引擎与免 Root GSI 虚拟化总体方案](docs/architecture/zero-root-gsi-virtualization-overall-plan.md)
