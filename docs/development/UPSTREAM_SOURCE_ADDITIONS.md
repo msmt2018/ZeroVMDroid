@@ -103,3 +103,17 @@ The Waydroid launcher repository is GPL-3.0 according to its upstream repository
 - per-component Android source licenses and NOTICE files;
 - proprietary vendor blobs and redistribution permissions;
 as separate records. Do not apply a blanket Apache-2.0 label to the entire image.
+
+
+## DroidVM 多 Hypervisor Android VM 参考实现
+
+| 项目 | 上游 | ZeroDroid 研究用途 |
+|---|---|---|
+| DroidVM | [Droid-VM/DroidVM](https://github.com/Droid-VM/DroidVM) | Android Root VM 管理器；研究 Gunyah、GenieZone、KVM 设备适配、App/daemon 分层、VirtIO、磁盘、网络和显示 |
+| DroidVM-Daemon | 由 DroidVM 的 daemon submodule 固定引用 | 原生 daemon 生命周期、RPC、资源管理和设备模型 |
+| DroidVM-WebUI | 由 DroidVM 的 webui submodule 固定引用 | Web 控制台与 daemon API 的分层参考 |
+| DroidVM-Prebuilts | 由 DroidVM 的 app/src/main/assets/prebuilts submodule 固定引用 | 仅用于工件来源、ABI、版本和许可证审计；不作为 ZeroDroid 可复现构建结果 |
+
+源码导入配置位于 sources/research-repositories.tsv，自动导入工作流为 .github/workflows/import-droidvm-research.yml，目标快照目录为 third_party/upstream/DroidVM-master/。导入 revision 固定为 5412389651e3077bbac2614c1f8ab269d2d97c4a。完整研究边界见 docs/research/DROIDVM_RESEARCH_NOTES.md。
+
+注意：上游 README 声明 GPL-3.0；子模块和预编译组件必须分别审计许可证。DroidVM 的 QEMU 集成仅作为参考，不进入 ZeroDroid 生产执行核心。Gunyah、GenieZone、KVM 也不能仅凭设备节点存在就标记为可用，必须验证创建 VM、内存/IRQ/vCPU 操作和 Guest 启动。
