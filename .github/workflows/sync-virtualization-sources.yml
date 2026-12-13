@@ -62,7 +62,7 @@ jobs:
       - name: Sync complete ACK/GKI kernel source
         shell: bash
         env:
-          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch }}
+          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch || 'common-android16-6.12' }}
         run: |
           set -Eeuo pipefail
           mkdir -p kernel/upstream/ack
@@ -93,7 +93,7 @@ jobs:
       - name: Clone AOSP AVF and pVM firmware source
         shell: bash
         env:
-          AOSP_BRANCH: ${{ inputs.aosp_branch }}
+          AOSP_BRANCH: ${{ inputs.aosp_branch || 'android16-release' }}
         run: |
           set -Eeuo pipefail
           git clone --no-tags --branch "${AOSP_BRANCH}" https://android.googlesource.com/platform/packages/modules/Virtualization virtualization/upstream/aosp-virtualization
@@ -103,8 +103,8 @@ jobs:
       - name: Generate source lock and audit isolation source coverage
         shell: bash
         env:
-          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch }}
-          AOSP_BRANCH: ${{ inputs.aosp_branch }}
+          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch || 'common-android16-6.12' }}
+          AOSP_BRANCH: ${{ inputs.aosp_branch || 'android16-release' }}
         run: |
           set -Eeuo pipefail
           mkdir -p kernel/source-lock virtualization/source-lock
