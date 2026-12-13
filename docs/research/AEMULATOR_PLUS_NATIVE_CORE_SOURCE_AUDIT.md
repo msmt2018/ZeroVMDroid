@@ -1139,3 +1139,107 @@ native/guest64/build.sh 逐 tag 进入对应目录，使用 NDK clang 静态构�
 - [ ] 对 x86-64 composer/audio service main 锁定 AOSP branch/commit 和 HIDL version/hash。
 - [ ] 对 minimal Bionic CRT 与 AOSP crtbegin/crtend 对照，验证 .preinit_array/.init_array/.fini_array 和 C++ static destructor 顺序。
 - [ ] 对 x86-64 sensors_none 与 sensorhal/sensorshal 的 TreeFixer selection 做 ROM matrix 测试。
+
+
+---
+
+## 22. 第十阶段：QEMU 8.2.4 patch series 的完整编号盘点与关键安全语义
+
+### 22.1 Patch series 实际数量与编号
+
+对 native/qemu_kk_new_aemuplus/patches 执行 GitHub contents inventory，并对现存 patch 文件读取头部说明、目标文件路径和 hunk 范围：
+
+- 实际文件数：111。
+- 编号范围：0001–0113。
+- 缺少编号：0053、0092（不是两个额外补丁，也没有在当前目录中找到对应文件）。
+- 每个 patch 的 Git blob SHA 已由上游 GitHub tree/contents 返回；报告固定基准仍为提交 98576099b268ccd6fc6c4cce848b77b8e6c71da6。
+- README 要求按编号顺序应用到 QEMU v8.2.4 pristine source。当前阶段完成了全部 patch 文件名/路径/hunk 的 inventory，并对关键补丁阅读了完整内容；这还不是在 pristine tree 上逐个实际 apply 的结果。
+
+### 22.2 Patch 主题分组
+
+| 主题 | 相关补丁 | 核心改动 |
+|---|---|---|
+| ELF / loader / mmap | 0001、0003、0004、0046、0047、0097、0098、0110、0111 | 零长度 PT_LOAD、mmap_min_addr 探测、Guest writable roots、mprotect 错误可见、MADV_DONTNEED 清 TCG translation、ashmem readonly mmap、READ_IMPLIES_EXEC 和 legacy fetch-read-exec、Guest mmap base |
+| Guest exec / process lifecycle | 0005、0032、0035、0037、0038、0064、0070、0071、0099、0105 | execve 重入 qemu、fork/clone lock、crash/stack trace、return address filter、installd dexopt queue、exit code log、脚本 shebang、self-queued signal、exec identity |
+| Binder / TLS / identity | 0006、0007、0008、0010、0017、0020、0022、0025、0028、0039、0094、0095 | Guest Binder ioctl/mmap、legacy TLS slot fault、Guest UID/GID/capability model、peercred Guest identity、proc thread/owner/cmdline/fd filtering |
+| 文件系统与 sysroot 隔离 | 0012、0015、0018、0026、0027、0030、0031、0040、0041、0063、0065、0067、0068、0075、0076、0079、0083、0109 | AF_UNIX path translation、路径重定向、statfs、write roots、mount/umount no-op、隐藏 Host paths、目录 owner、sdcard path containment、rooted path resolution、proc root/cwd/exe links、fwinit /dev tree |
+| Network / netlink / DNS | 0014、0019、0021、0042、0043、0044、0045、0057、0058、0069、0089、0106 | Netlink fallback/ACK/dump、socket buffer fallback、HTTP/DNS proxy、netlink kernel-like replies、SO_MARK、qtaguid、SELinux netlink silence、SuperSU socket mapping |
+| 权限与 Host syscall 安全 | 0016、0023、0024、0029、0030、0072、0073、0074、0101 | chown/setpriority/unshare/mlock forgive、mount/umount 不调用 Host syscall、危险 Host calls 阻断、未允许 syscall 返回 ENOSYS、rlimit raise compatibility |
+| Guest kernel-visible init surface | 0077、0078、0080、0081、0082、0084、0085、0086、0087、0088 | Guest process name/start log/property log/reboot log/kmsg append、selinuxfs /proc attr/xattr/SO_PEERSEC |
+| CPU / TCG / signal / architecture | 0009、0033、0034、0036、0048、0049、0050、0051、0052、0054、0055、0056、0091、0098、0102、0103、0104、0108 | ARM cacheflush return/invalidation、old-kernel SMC write faults、TB jump cache、page exec watch、TCG jump tracing、bad instruction tracing、no-write-trap option、TCG optimizer toggle、Guest CPU count、sigsuspend mask、Thumb PC/sigreturn、x86 crash report/SYSENTER、odd Thumb PC |
+| SELinux daemon integration | 0113 | QEMU process connects aemuseld; daemon-backed policy, process registration and exec domain transition |
+
+说明：上表按补丁名/README 说明归类；个别补丁同时修改多个层，分类是便于研究的主题归纳，不代表互斥。
+
+### 22.3 关键实现结论与风险
+
+**A. QEMU Guest Binder 是新增的设备 syscall mediation，不是 Linux Binder driver**
+
+- 0006 在 open/ioctl/mmap/close 四个入口截获 /dev/binder。
+- Guest Binder ioctl number 先转换为 uint32_t，避免 0xc0186201 等负数被符号扩展后无法匹配。
+- 实际事务与 buffer 由新增 guest_binder.c 处理，再通过 binderd 用户态 daemon 完成。
+- 需要进一步检查 Binder mmap page ownership、fd passing、32-bit pointer layout、fork、looper/death notification 和 host fd reuse；QEMU linux-user 并未因此出现独立 Guest Kernel Binder driver。
+
+**B. Guest identity 与 Host identity 明确分离，但不是安全边界本身**
+
+- 0008 改 getuid/getgid 等返回 Guest identity；0010 将 setuid/setgid/setgroups/capset/capget/prctl securebits/keepcaps 纳入 guest_ids.c 状态模型。
+- 补丁说明 Host 权限仍由 Android app sandbox 决定，Guest 的 uid=0 不会改变 Host process 的 app UID 或获得 Host root。
+- 0017 改 SO_PEERCRED 返回 Guest peer identity；0020 /proc/self/task 只列 Guest threads；0039 /proc/<pid>/cmdline 使用 Guest command line。
+- 必须确保每个 fd/socket/proc path 的 guest-owner mapping 与真实 Host process ownership 不混淆；不能用 Guest root 作为宿主授权依据。
+
+**C. 文件系统隔离并非简单 chroot**
+
+- QEMU util/path.c 改写 guest paths 到 rootfs；0004 为 /data /cache /mnt /tmp 等 writable roots 即使目标不存在也映射到 Guest tree。
+- 0063 增强相对路径、..、proc/self/root/cwd 等路径解析；0067/0068/0095 对 proc links、task paths、thread-self 和 Host paths 做特殊处理。
+- 0041 明确防止 /mnt/sdcard 路径逃逸；0109 为 /cust、/preload、/persist 等 firmware top-level paths 建立 Guest roots。
+- 需要对所有 syscall path consumers（openat/stat/access/readlink/rename/link/symlink/unlink/execve/socket/connect/chdir/realpath/proc fd）做差分测试，不能只审计 open()。
+
+**D. Mount/umount “成功”不代表真的挂载**
+
+- 0027 / 0030 / 0072 使 mount/umount 在指定 Guest 路径/模式下不执行 Host syscall，部分分支返回成功或合成结果。
+- 这避免 Android app seccomp 拦截 mount/umount 使 qemu 进程被杀，但 Guest mount namespace 并不存在。
+- Guest 的 /proc/mounts、statfs、设备节点和 SELinux fs surface 必须与这些 no-op 的状态保持一致，否则会出现“mount 成功但数据/权限/挂载传播实际不存在”的语义差异。
+- 这些行为不能被移植到 ZeroDroid 的真实 Guest Kernel VM；真正 Guest Kernel 应在 Guest mount namespace 内执行 mount。
+
+**E. Host-dangerous syscalls 被拦截，未列入 allowlist 的 syscall 返回 ENOSYS**
+
+- 0073 的说明将 mount/umount 之外的危险 Host calls 纳入 deny list；0074 对未在允许列表中的 syscall 返回 ENOSYS，避免把未知 Guest syscall 直接交给 Host kernel。
+- 这是重要的安全设计，但安全性取决于 allowlist 的完整性、架构 syscall number 处理和是否有 ioctl/prctl/socketcall 等间接入口绕过。
+- 需导出所有 TARGET_NR 分支并与 Host seccomp allowlist 比对，检查错误返回是否能被 Guest 误认为成功。
+
+**F. 代码执行与 TCG translation coherence 有历史兼容例外**
+
+- 0047 处理 MADV_DONTNEED 后的 TB invalidation；0048–0052 增加 executable page watch、return address trace、ARM bad instruction 和 write-watch 诊断。
+- 0051 提供 GUEST_NO_SMC，按 Guest 明确请求 cacheflush 来使 translation invalidation，而不是始终捕获写 executable pages；默认关闭。
+- 0098 对无 PT_GNU_STACK 的旧 ARM ELF 处理 READ_IMPLIES_EXEC；0111 对极早期 firmware 的 fetch-read-exec 行为做兼容。
+- 这些功能修复旧 Android runtime/JIT/PixelFlinger，但会改变 W^X 与 executable mapping 语义；必须只在对应 Guest firmware profile 下启用，不能默认放宽所有 Guest。
+
+**G. SELinux 有两个运行模式，报告此前需要区分**
+
+这是本阶段对前文的补充修正：
+
+1. **Legacy fallback（旧 0084–0089）**：guest_selinux.c 文件头明确写“SELinux ALL ALLOWED”；它创建 selinuxfs 外观、class/perms 字典、proc attr、xattr、SO_PEERSEC 等，但 access transaction 返回所有 permission bits，policy load 指向 /dev/null。该模式只是 permissive compatibility layer，不执行真正 policy decisions。
+2. **Daemon mode（0113，2026-12-09 加入）**：当 GUEST_SELINUX_SOCK 设置且 GUEST_SELINUX_MODE != disabled 时，QEMU guest_selinux.c 通过 aemusel_client.c 连接 aemuseld；policy decision、task contexts、labels、selinuxfs 和 exec domain transition 从 native/aemu_selinux daemon 取得。daemon 使用 libsepol 解析 Guest 自己的 binary policy 或 CIL policy。
+3. 因此不能笼统说 Plus 的所有 QEMU SELinux 都是 permissive；它已经增加 daemon-backed policy mode。但它仍是 Host 用户态 SELinux compatibility engine，不是 Guest Kernel LSM。
+4. **fail-open 风险**：sd_client() 连接 daemon 失败时返回 NULL；sd_touch() 直接返回、sd_ctx_of_pid() 回退 u:r:init:s0、sd_attr_write() 返回 ENOSYS、guest_selinux_prog() 因 c==NULL 直接返回且不执行 exec transition。若启动配置了 daemon socket 但 daemon 未启动/不可达，当前观察到的代码路径并未强制拒绝 Guest 启动。Enforcing profile 必须在 VM boot 前做 daemon readiness gate，并在运行期间 daemon crash 时 fail closed。
+5. 0113 仅在 main() 启动处调用 guest_selinux_prog(exec_path)；需要验证所有 re-entered execve / script interpreter / child process 路径都触发 domain transition，不能只依赖初始启动入口。
+
+### 22.4 Patch series 的供应链与验证要求
+
+- 111 个补丁需要在 QEMU v8.2.4 pristine source 上按顺序应用；仅凭 patch 文件存在不能证明所有补丁能应用。
+- 0053 和 0092 缺号需要在 patch application script 中明确处理，不能简单假设连续编号 1..113。
+- 需保存 pristine QEMU archive SHA-256（README 给出 f446b29757094234c7a766a47af3d35a93d62d331f03befffd2e969d1c05ea56）、下载 URL、校验结果、patch list SHA256SUMS、每个 patch apply status 和最终 tree diff。
+- patch 文件使用混合风格的 unified diff（部分有说明文字和手工 hunk），必须验证 patch tool 参数、strip level、空行和顺序依赖。
+- 当前未在本轮环境中实际下载/构建完整 QEMU v8.2.4 源码，因此尚不能声称 111 个补丁已经全部成功应用或可重现构建。
+
+## 23. 下一阶段剩余工作
+
+- [ ] 在 QEMU v8.2.4 pristine tree 上按实际 patch list 应用 111 个补丁，保存每个 patch 的成功/失败状态和最终 diff。
+- [ ] 对 0001–0113 的每个 hunk 生成 machine-readable manifest：patch → upstream file → function/symbol → behavior → test case。
+- [ ] 审计 0073 dangerous host calls / 0074 ENOSYS allowlist，导出 syscall matrix，覆盖 ARM32/x86-32 所有 TARGET_NR。
+- [ ] 审计 path.c 所有 path-consuming syscall，构造 symlink traversal / proc fd / cwd/root / relative dirfd / rename/unlink / execve / unix socket fuzz corpus。
+- [ ] 检查 0027/0030/0072 mount/umount no-op 与 guest_fwinit mount table、statfs、device nodes 是否一致。
+- [ ] 检查 0051 GUEST_NO_SMC、0098 READ_IMPLIES_EXEC、0111 FETCH_READ_EXEC 的默认值和 profile gating。
+- [ ] 为 0113 daemon mode 加 boot readiness gate、runtime health check、RPC timeout 和 daemon crash fail-closed 行为。
+- [ ] 验证 daemon mode 的每条 execve/re-exec/script interpreter 路径均应用 domain transition；缺少 file label、policy load fail 或 context lookup fail 时的语义必须明确。
+- [ ] 对 QEMU aemusel_client.c SCM_RIGHTS 处理检查 MSG_CTRUNC、多 FD、异常 ancillary、FD close 和 reconnect；对 RPC payload 长度/操作码做 fuzz。
