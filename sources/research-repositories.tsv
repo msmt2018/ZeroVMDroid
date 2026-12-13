@@ -1,0 +1,2 @@
+# name<TAB>clone-url<TAB>description<TAB>revision
+DroidVM-master	https://github.com/Droid-VM/DroidVM.git	DroidVM Android VM manager research snapshot; recursive submodules and LFS; research only, QEMU excluded from ZeroDroid production runtime	5412389651e3077bbac2614c1f8ab269d2d97c4a
