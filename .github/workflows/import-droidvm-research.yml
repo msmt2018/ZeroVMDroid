@@ -34,7 +34,7 @@ jobs:
           sudo apt-get install -y git-lfs rsync
           git lfs install
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Clone pinned DroidVM source and all submodules
         shell: bash
