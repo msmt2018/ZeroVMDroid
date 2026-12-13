@@ -47,7 +47,7 @@
 - `src-target/i386/target_proc.h` 替换 QEMU 对应文件。
 - README 将该路径称为 translator，输出库名包括 `libqemu_aemuplus_arm.so` / `libqemu_aemuplus_x86.so`。
 
-该目录当前有 113 个编号补丁（编号并非连续）及 48 个 C/C++/头文件条目。它是修改过的 QEMU 用户态执行/系统调用模拟层，不是 Guest Kernel，也不是 KVM/AVF 虚拟机。Guest 进程的 Linux/Android 内核接口由 QEMU linux-user 与新增的设备/系统调用模拟层拼装出来。
+该目录当前有 111 个编号补丁（编号并非连续）及 48 个 C/C++/头文件条目。它是修改过的 QEMU 用户态执行/系统调用模拟层，不是 Guest Kernel，也不是 KVM/AVF 虚拟机。Guest 进程的 Linux/Android 内核接口由 QEMU linux-user 与新增的设备/系统调用模拟层拼装出来。
 
 **ZeroDroid 适用性：** 仅作为兼容层、Binder 协议、系统调用边界和故障诊断的研究材料。ZeroDroid 的生产运行时禁止引入 QEMU/AEmulator，因此该执行引擎及其二进制不能成为 ZeroDroid 的运行依赖或回退路径。
 
@@ -161,7 +161,7 @@ README 明确写明：真实 SELinux 在内核中；该项目将策略决策放�
 - [ ] 对 348 个生产候选文件建立逐文件表：路径、字节数、blob SHA、构建目标、被谁调用、职责、上游来源、许可证、审计状态。
 - [ ] 对 `guest64/21..37/run64.c` 做版本差异聚类，找出重复文件、每版独有变更和关键安全修复；不能把 16 份文件当作同一份。
 - [ ] 阅读 `native/qemu_kk_new_aemuplus/patches/0001..0113` 每个补丁，确认修改的 QEMU 文件、syscall 语义变化、风险和是否与新增 `src/*` 一致。
-- [ ] 获取精确 QEMU v8.2.4 源码树，应用全部补丁，检查补丁是否可干净应用、是否有遗漏/顺序依赖，并对改动文件做完整 diff。
+- [ ] 获取精确 QEMU v8.2.4 源码树，应用111 个补丁，检查补丁是否可干净应用、是否有遗漏/顺序依赖，并对改动文件做完整 diff。
 - [ ] 审计 `native/glbridge` 的完整协议定义和生成器 `gen.py`，比对 guest/host opcode、长度、状态同步、错误回传及大块内存传输。
 - [ ] 审计 `native/vkbridge`、`native/gralloc*`、`native/bcmgpu`、`native/sfv3d`，明确它们是否进入正式构建、各自的 API 覆盖率和上游来源。
 - [ ] 审计 `native/aemu_selinux/third_party/libsepol` 的原始版本、`PATCHES.md`、本地 patch 和 LGPL 合规；对照 stock libsepol 的 policydb 行为。
