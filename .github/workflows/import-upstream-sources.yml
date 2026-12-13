@@ -191,7 +191,7 @@ jobs:
             # the newest target branch and retry transient non-fast-forward races.
             pushed=false
             for attempt in $(seq 1 12); do
-              git fetch origin "$TARGET_BRANCH"
+              git fetch --deepen=100 origin "$TARGET_BRANCH"
               if ! git rebase FETCH_HEAD; then
                 git rebase --abort || true
                 echo "::warning::Rebase conflict for $name on attempt $attempt"
