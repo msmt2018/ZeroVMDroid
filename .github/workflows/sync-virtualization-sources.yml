@@ -194,7 +194,7 @@ jobs:
           test -f "$COMMON/BUILD.bazel"
           test -x "$ROOT/tools/bazel"
           test -s source-bundle/kernel/source-lock/virtualization-source-lock.env
-          install -m 0644 "kernel/$FRAGMENT_SOURCE" "$COMMON/$FRAGMENT_NAME"
+          install -m 0644 "$FRAGMENT_SOURCE" "$COMMON/$FRAGMENT_NAME"
           if ! grep -Fq "$FRAGMENT_NAME" "$COMMON/BUILD.bazel"; then
             printf '\\nexports_files(["%s"])\\n' "$FRAGMENT_NAME" >> "$COMMON/BUILD.bazel"
           fi
