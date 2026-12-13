@@ -743,3 +743,11 @@ DroidVM 已纳入外部源码研究清单，固定 revision 为 5412389651e3077b
 - 项目仓库只维护 Host/Guest 配置、补丁、脚本、manifest 和版本锁文件，不把数 GB 上游源代码写入普通 Git 历史。
 - 详细架构：`docs/architecture/dual-gki-kernel-engine.md`；同步与构建：`docs/development/KERNEL_SOURCE_SYNC.md`。
 - 状态：工作流与目录说明已加入开发分支；完整源码仍需运行 Actions workflow 才能确认下载成功。
+
+
+## 免 Root GSI 虚拟化产品分级与总体架构
+
+- [双内核引擎与免 Root GSI 虚拟化总体方案](docs/architecture/zero-root-gsi-virtualization-overall-plan.md)
+- 产品分级：Level A Native Hypervisor、Level B OEM Host Service、Level C Cooperative Host、Level D Userspace Compatibility。
+- 实施边界：AVF/KVM/Gunyah/GZVM 使用各自正式接口；Binder 控制面鉴权；Guest/Host Binder 双域隔离；Hook 仅用于兼容性/观测，不用于绕过权限或伪造 VM。
+- 端到端验收：Hypervisor VM smoke test、Guest Kernel boot、Android GSI Launcher、图形/输入/存储/网络和稳定性测试。
