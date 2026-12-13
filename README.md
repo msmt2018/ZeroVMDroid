@@ -1,5 +1,11 @@
 # ZeroVMDroid
 
+## 开发规划与源码地图
+
+- [全模块开发计划、架构基线与阶段验收](docs/development/MASTER_DEVELOPMENT_PLAN.md)
+- [源码地图、模块职责与依赖索引](docs/development/SOURCE_CODE_MAP.md)
+
+
 **面向 Android 手机端的免 Root Android 虚拟化与兼容运行时**
 
 > 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / AVF / crosvm，在设备支持时启用）。
