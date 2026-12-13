@@ -1,6 +1,8 @@
 name: Sync virtualization and isolation sources
 
 on:
+  push:
+    branches: [feat/kleaf-dual-config-and-soc-profiles]
   workflow_dispatch:
     inputs:
       kernel_manifest_branch:
@@ -37,6 +39,8 @@ jobs:
           set -Eeuo pipefail
           sudo apt-get update
           sudo apt-get install -y git curl python3 rsync zstd
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell /usr/local/lib/android/sdk || true
+          df -h
           mkdir -p "${HOME}/bin"
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "${HOME}/bin/repo"
           chmod +x "${HOME}/bin/repo"
