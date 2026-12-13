@@ -49,3 +49,19 @@ android-logging	https://android.googlesource.com/platform/system/logging	Android
 android-update-engine	https://android.googlesource.com/platform/system/update_engine	Android A/B system update engine
 libdmabufheap	https://android.googlesource.com/platform/system/memory/libdmabufheap	Android DMA-BUF heap userspace library
 libprocinfo	https://android.googlesource.com/platform/system/libprocinfo	Android process and system information library
+AEmulator-main	https://github.com/uxazu/AEmulator.git	AEmulator Android firmware runtime; reference implementation only
+AEmulator-Plus-main	https://github.com/somerandomusernam2/AEmulator-Plus.git	AEmulator Plus fork; reference implementation only
+anbox-master	https://github.com/anbox/anbox.git	Archived Anbox Android container runtime; namespace and host-service reference
+anbox-modules-master	https://github.com/anbox/anbox-modules.git	Archived Anbox Binder and ashmem kernel module reference
+iDroid-main	https://github.com/tiann/iDroid.git	iDroid arm64 guest-kernel compatibility runtime; research reference
+minijail-refs_heads_main	https://android.googlesource.com/platform/external/minijail	Android Minijail sandboxing library and launcher	refs/heads/main
+native-refs_heads_main	https://android.googlesource.com/platform/frameworks/native	Android native framework; Binder, graphics, input and native platform interfaces	refs/heads/main
+native-refs_heads_main-libs-binder	https://android.googlesource.com/platform/frameworks/native	Android native Binder source subtree	refs/heads/main	libs/binder
+proot-master	https://github.com/proot-me/PRoot.git	PRoot ptrace-based userspace filesystem and syscall compatibility layer
+RedMagicEMU-main	https://github.com/poohpiggy/RedMagicEMU.git	REDMAGIC Android VM research implementation; reference only
+virtio-media-main	https://github.com/chromeos/virtio-media.git	VirtIO media protocol, guest driver and host-side virtual media devices
+waydroid-main	https://github.com/waydroid/waydroid.git	Waydroid Android container runtime; namespace and integration reference
+go-x-arch	https://go.googlesource.com/arch	Go x/arch instruction encoders, decoders and architecture metadata
+xxhash	https://github.com/Cyan4973/xxHash.git	xxHash fast non-cryptographic hashing library
+opencl-icd-loader-headers	https://github.com/KhronosGroup/OpenCL-ICD-Loader.git	Khronos OpenCL ICD loader; pair with OpenCL-Headers dependency
+mbedtls	https://github.com/Mbed-TLS/mbedtls.git	Mbed TLS cryptography and TLS library; dual Apache-2.0 OR GPL-2.0-or-later licensing
