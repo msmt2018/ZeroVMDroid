@@ -65,3 +65,4 @@ go-x-arch	https://go.googlesource.com/arch	Go x/arch instruction encoders, decod
 xxhash	https://github.com/Cyan4973/xxHash.git	xxHash fast non-cryptographic hashing library
 opencl-icd-loader-headers	https://github.com/KhronosGroup/OpenCL-ICD-Loader.git	Khronos OpenCL ICD loader; pair with OpenCL-Headers dependency
 mbedtls	https://github.com/Mbed-TLS/mbedtls.git	Mbed TLS cryptography and TLS library; dual Apache-2.0 OR GPL-2.0-or-later licensing
+opencl-headers	https://github.com/KhronosGroup/OpenCL-Headers.git	Khronos OpenCL C API headers paired with the ICD loader
