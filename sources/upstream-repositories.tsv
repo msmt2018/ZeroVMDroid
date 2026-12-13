@@ -10,10 +10,10 @@ avb	https://android.googlesource.com/platform/external/avb	Android Verified Boot
 sepolicy	https://android.googlesource.com/platform/system/sepolicy	Android SELinux policy
 adb	https://android.googlesource.com/platform/packages/modules/adb	Android Debug Bridge
 android-common-kernel	https://android.googlesource.com/kernel/common	Android common kernel and GKI base; includes Gunyah and MediaTek GenieZone host drivers/documentation
-gunyah-hypervisor	https://github.com/quic/gunyah-hypervisor.git	Qualcomm Gunyah Type-1 Hypervisor core and hypercall interfaces	bed2973c2b70b795c71e11581471cee6b11484aa
-gunyah-resource-manager	https://github.com/quic/gunyah-resource-manager.git	Qualcomm Gunyah Root VM resource manager and VM lifecycle	99880210df63a632ed1dd4922827f852303d0d99
-gunyah-c-runtime	https://github.com/quic/gunyah-c-runtime.git	Qualcomm Gunyah minimal C runtime for Resource Manager	13bb72cb2ece287b20e40711bb6a1fcb2720f571
-gunyah-support-scripts	https://github.com/quic/gunyah-support-scripts.git	Qualcomm Gunyah setup and build support scripts	992425094d04695836805b4d6c1414a1131a703d
+gunyah-hypervisor	https://github.com/quic/gunyah-hypervisor.git	Qualcomm Gunyah Type-1 Hypervisor core and hypercall interfaces; immutable revision pinned	bed2973c2b70b795c71e11581471cee6b11484aa
+gunyah-resource-manager	https://github.com/quic/gunyah-resource-manager.git	Qualcomm Gunyah Root VM resource manager and VM lifecycle; immutable revision pinned	99880210df63a632ed1dd4922827f852303d0d99
+gunyah-c-runtime	https://github.com/quic/gunyah-c-runtime.git	Qualcomm Gunyah minimal C runtime for Resource Manager; immutable revision pinned	13bb72cb2ece287b20e40711bb6a1fcb2720f571
+gunyah-support-scripts	https://github.com/quic/gunyah-support-scripts.git	Qualcomm Gunyah setup and build support scripts; immutable revision pinned	992425094d04695836805b4d6c1414a1131a703d
 kernel-superproject	https://android.googlesource.com/kernel/superproject	Android kernel superproject
 kernel-manifest	https://android.googlesource.com/kernel/manifest	Android kernel manifest
 kernel-configs	https://android.googlesource.com/kernel/configs	Android kernel configuration repository
