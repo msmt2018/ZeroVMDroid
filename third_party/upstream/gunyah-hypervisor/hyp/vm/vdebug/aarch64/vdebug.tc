@@ -1,0 +1,11 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+extend thread object module vdebug {
+	state		structure debug_common_registers;
+};
+
+extend vcpu_runtime_flags bitfield {
+	auto		debug_active		bool = 0;
+};

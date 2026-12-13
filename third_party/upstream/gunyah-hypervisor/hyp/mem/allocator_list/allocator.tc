@@ -1,0 +1,25 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define allocator_node structure {
+	size size;
+	next pointer structure allocator_node;
+};
+
+define allocator_list structure {
+	heap pointer structure allocator_node;
+	lock structure spinlock;
+	total_size size;
+	alloc_size size;
+};
+
+extend allocator structure {
+	hyp structure allocator_list;
+#if defined(PLATFORM_ALLOCATOR_S2PT_HEAP)
+	s2pt structure allocator_list;
+#endif
+#if defined(PLATFORM_ALLOCATOR_TZFFI_HEAP)
+	tzffi structure allocator_list;
+#endif
+};

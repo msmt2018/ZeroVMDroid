@@ -1,0 +1,45 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+extend thread object module vcpu_run {
+	wakeup_virq		structure virq_source(contained);
+	wakeup_virq_task	structure task_queue_entry(contained);
+
+	// Protected by the scheduler lock and the SCHEDULER_BLOCK_VCPU_RUN
+	// flag; only a thread that has cleared that flag can run the VCPU and
+	// update this state (even after dropping the lock). Also, any state
+	// variables maintained by handlers for the resume & check events are
+	// protected the same way.
+	last_state		enumeration vcpu_run_state;
+};
+
+extend vcpu_runtime_flags bitfield {
+	// vcpu_run_scheduled flag here is distinct from the vcpu_run
+	// scheduler_block state. This allows us to differentiate between
+	// wakeups during the vcpu_run hypercall and other wakeups.
+	auto		vcpu_run_scheduled	bool = 0;
+	// Deprecated, will be moved to vcpu options when dynamic enablement of
+	// vcpu_run is removed.
+	auto		vcpu_run_enabled	bool = 0;
+};
+
+extend vcpu_option_flags bitfield {
+	// vcpu is vcpu_run scheduled
+	9	vcpu_run_scheduled	bool = 0;
+	// vcpu_run no timer wakeup feature, does not enqueue vcpu timers for
+	// wake-up events. Next wakeup time is returned to the host VM.
+	12	vcpu_run_no_timer_wakeup	bool = 0;
+};
+
+extend virq_trigger enumeration {
+	vcpu_run_wakeup;
+};
+
+extend task_queue_class enumeration {
+	vcpu_run_wakeup_virq;
+};
+
+extend scheduler_block enumeration {
+	vcpu_run;
+};

@@ -1,0 +1,65 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define error public enumeration(explicit) {
+	OK = 0 noprefix;
+	UNIMPLEMENTED = -1;
+	RETRY = -2;
+
+	// Generic Argument Errors
+	ARGUMENT_INVALID = 1;
+	ARGUMENT_SIZE = 2;
+	ARGUMENT_ALIGNMENT = 3;
+
+	// Generic Allocation Errors
+	NOMEM = 10;
+	NORESOURCES = 11;
+
+	// Generic Address Errors
+	ADDR_OVERFLOW = 20;
+	ADDR_UNDERFLOW = 21;
+	ADDR_INVALID = 22;
+	ADDR_OVERLAP = 23;
+	ADDR_NOTFOUND = 24;
+
+	// Generic Calling Errors
+	DENIED = 30;
+	BUSY = 31;
+	IDLE = 32;
+	// 33, 34, 35 - Object API Errors
+	FAILURE = 36;
+
+	// Interrupt Interface Errors
+	// 40..49
+
+	// CSpace Interface Errors
+	// 50..59
+
+	// Message Queue Interface Errors
+	// 60..69
+
+	// String and Formatting Errors
+	// 90..99
+
+	// 100+ Module Implementation Specific Errors
+
+	// 100s - Memory Allocator
+	// 110s - Memory Database
+};
+
+define register_t public newtype uregister;
+define sregister_t public newtype sregister;
+
+define count_t public newtype uint32;
+define index_t public newtype uint32;
+
+define COUNT_INVALID constant type count_t = -1;
+define INDEX_INVALID constant type index_t = -1;
+
+// Dummy lockable structure used for thread safety analysis of public lock
+// APIs that lock static variables, without having to expose the static
+// variable. These are always declared extern; they don't need to be defined.
+define opaque_lock structure(lockable) {
+	dummy char;
+};

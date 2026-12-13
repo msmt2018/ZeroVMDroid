@@ -1,0 +1,15 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define rcu_read global structure opaque_lock;
+
+define rcu_update_class enumeration {
+};
+
+define rcu_entry structure {
+};
+
+define rcu_update_status bitfield<32> {
+	auto need_schedule bool;
+};

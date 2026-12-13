@@ -1,0 +1,101 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+static inline ICH_LR_EL2_t
+gicv3_read_ich_lr(index_t i, asm_ordering_dummy_t *ordering)
+{
+	ICH_LR_EL2_t ret;
+
+	switch (i) {
+#for lr in range(0, $CPU_GICH_LR_COUNT)
+	case ${lr}U:
+		ret.base = register_ICH_LR${lr}_EL2_base_read_ordered(ordering);
+		break;
+#end for
+	default:
+		panic("Out-of-range LR");
+		break;
+	}
+
+	return ret;
+}
+
+static inline void
+gicv3_write_ich_lr(index_t i, ICH_LR_EL2_t val,
+		   asm_ordering_dummy_t *ordering) {
+	switch (i) {
+#for lr in range(0, $CPU_GICH_LR_COUNT)
+	case ${lr}U:
+		register_ICH_LR${lr}_EL2_base_write_ordered(val.base, ordering);
+		break;
+#end for
+	default:
+		panic("Out-of-range LR");
+		break;
+	}
+}
+
+static inline void
+gicv3_read_ich_aprs(uint32_t *ap0rs, uint32_t *ap1rs) {
+#for group in (0, 1)
+#for i in range(0, $CPU_GICH_APR_COUNT)
+	ap${group}rs[$i] = register_ICH_AP${group}R${i}_EL2_read();
+#end for
+#end for
+}
+
+static inline void
+gicv3_write_ich_aprs(const uint32_t *ap0rs, const uint32_t *ap1rs) {
+	asm_ordering_dummy_t apr_write_ordering;
+#for group in (0, 1)
+#for i in range(0, $CPU_GICH_APR_COUNT)
+	register_ICH_AP${group}R${i}_EL2_write_ordered(ap${group}rs[${i}],
+						       &apr_write_ordering);
+#end for
+#end for
+}
+
+#for group in (0, 1)
+static inline void
+gicv3_ich_ap${group}r_clear_highest(void) {
+	uint32_t apr;
+#for i in range(0, $CPU_GICH_APR_COUNT)
+	apr = register_ICH_AP${group}R${i}_EL2_read();
+        if (apr != 0U) {
+		index_t bit = compiler_ctz(apr);
+		apr &= ~(uint32_t)util_bit(bit);
+		register_ICH_AP${group}R${i}_EL2_write(apr);
+		goto out;
+        }
+#end for
+out:
+	return;
+}
+#end for
+
+static inline uint8_t
+gicv3_ich_apr_find_highest(void) {
+	uint32_t apr	  = 0U;
+	index_t	 bit	  = 0U;
+	bool	 all_zero = true;
+
+#for i in range(0, $CPU_GICH_APR_COUNT)
+	apr = register_ICH_AP0R${i}_EL2_read() |
+	      register_ICH_AP1R${i}_EL2_read();
+	if (apr != 0U) {
+		bit = compiler_ctz(apr) + ${i * 32}U;
+		all_zero = false;
+		goto read_done;
+	}
+#end for
+
+	uint8_t prio;
+read_done:
+	if (!all_zero) {
+		prio = (uint8_t)(bit << ${4 - $CPU_GICH_APR_COUNT.bit_length()}U);
+	} else {
+		prio = GIC_PRIORITY_LOWEST;
+	}
+	return prio;
+}

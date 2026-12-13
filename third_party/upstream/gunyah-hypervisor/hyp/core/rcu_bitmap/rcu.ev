@@ -1,0 +1,64 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+module rcu_bitmap
+
+// Events that activate a CPU. These all run early so handlers with RCU
+// readers will run after the CPU is active.
+subscribe boot_cold_init(boot_cpu_index)
+	priority 100
+	require_preempt_disabled
+subscribe boot_cpu_warm_init
+	handler rcu_bitmap_activate_current()
+	priority 100
+	require_preempt_disabled
+subscribe idle_block_finish
+	handler rcu_bitmap_activate_current()
+	priority first
+	require_preempt_disabled
+subscribe thread_entry_from_user
+	handler rcu_bitmap_activate_current()
+	priority first
+	require_preempt_disabled
+subscribe power_cpu_resume
+	handler rcu_bitmap_activate_current()
+	priority 100
+	require_preempt_disabled
+subscribe preempt_interrupt()
+	require_preempt_disabled
+
+// Events that deactivate a CPU. These all run late so handlers with RCU
+// readers will run before the CPU is deactivated.
+subscribe idle_block_start
+	handler rcu_bitmap_maybe_deactivate_cpu()
+	priority last
+	require_preempt_disabled
+subscribe thread_exit_to_user
+	handler rcu_bitmap_maybe_deactivate_cpu()
+	priority last
+	require_preempt_disabled
+subscribe power_cpu_suspend
+	handler rcu_bitmap_try_deactivate_cpu()
+	priority -100
+	require_preempt_disabled
+subscribe power_cpu_offline
+	priority last
+	require_preempt_disabled
+
+// Events that quiesce a CPU but don't activate or deactivate it
+subscribe thread_context_switch_pre()
+	require_preempt_disabled
+subscribe scheduler_quiescent()
+	require_preempt_disabled
+
+// Handlers for internal IPIs
+subscribe ipi_received[IPI_REASON_RCU_QUIESCE]
+	handler rcu_bitmap_quiesce()
+	require_preempt_disabled
+subscribe ipi_received[IPI_REASON_RCU_NOTIFY]
+	handler rcu_bitmap_notify()
+	require_preempt_disabled
+subscribe ipi_received[IPI_REASON_RCU_UPDATE]
+	handler rcu_bitmap_update()
+	require_preempt_disabled

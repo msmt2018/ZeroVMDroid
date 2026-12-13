@@ -1,0 +1,32 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// Trace class and trace ID definition.
+//
+// The number of enumerators in trace_class enumeration should be less than 32
+// for _core_ classes to support 32-bit architectures.
+
+define trace_configure_parameter public enumeration(explicit) {
+	CLASS_FLAGS = 0;	// Set / clear trace class flags
+	NOTIFY_ENABLE = 1;	// Enable / disable trace notify mask
+};
+
+define trace_class public enumeration(explicit) {
+	ERROR = 0;	// Critical errors
+	DEBUG = 1;	// Debugging information
+	INFO = 6;	// Informative messages
+};
+
+define trace_id enumeration(explicit) {
+	INFO = 0;
+	WARN = 1;
+	DEBUG = 3;
+};
+
+#if defined(HYPERCALLS)
+extend hyp_api_flags0 bitfield {
+	delete	trace_ctrl;
+	7	trace_ctrl	bool = 1;
+};
+#endif

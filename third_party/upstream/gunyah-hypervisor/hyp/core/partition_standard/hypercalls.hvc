@@ -1,0 +1,197 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define partition_create_partition hypercall {
+	call_num	0x1;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+// TODO: generate below from first_class_object list
+
+define partition_create_cspace hypercall {
+	call_num	0x2;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	// cspace size
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+define partition_create_addrspace hypercall {
+	call_num	0x3;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+define partition_create_memextent hypercall {
+	call_num	0x4;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	// base, size
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+define partition_create_thread hypercall {
+	call_num	0x5;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+define partition_create_doorbell hypercall {
+	call_num	0x6;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+define partition_create_msgqueue hypercall {
+	call_num	0x7;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	// create info
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+#if defined(INTERFACE_WATCHDOG)
+define partition_create_watchdog hypercall {
+	call_num	0x9;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+#endif
+
+define partition_create_vic hypercall {
+	call_num	0xa;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+define partition_create_vpm_group hypercall {
+	call_num	0xb;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+#if defined(INTERFACE_VIRTIO_BACKEND)
+define partition_create_virtio_backend hypercall {
+	call_num	0x48;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+#endif
+
+#if defined(INTERFACE_VPCI)
+define partition_create_vpci hypercall {
+	call_num	0x6C;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+#endif
+
+#if defined(INTERFACE_VGIC_ITS)
+define partition_create_vgic_its hypercall {
+	call_num	0x71;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+#endif
+
+#if defined(INTERFACE_PCI_HOST)
+define partition_create_pci_host hypercall {
+	call_num	0x7A;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+
+define partition_create_pci_function hypercall {
+	call_num	0x7E;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+#endif
+
+define partition_donate hypercall {
+	call_num	0x75;
+	flags		input bitfield partition_donate_flags;
+	partition_cap	input type cap_id_t;
+	arg2		input uregister;
+	base		input type paddr_t;
+	size		input size;
+	res0		input uregister;
+	error		output enumeration error;
+};
+
+define partition_query hypercall {
+	call_num	0x76;
+	partition_cap	input type cap_id_t;
+	flags		input bitfield partition_query_flags;
+	addr		input uregister;
+	size		input size;
+	arg4		input uregister;
+	res0		input uregister;
+	error		output enumeration error;
+};
+
+#if defined(INTERFACE_VSMMUV2)
+define partition_create_vsmmuv2 hypercall {
+	call_num	0x79;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+#endif
+
+#if defined(INTERFACE_VIRTIO_IOMMU)
+define partition_create_virtio_iommu hypercall {
+	call_num	0x82;
+	src_partition	input type cap_id_t;
+	cspace		input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+	new_cap		output type cap_id_t;
+};
+#endif

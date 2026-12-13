@@ -1,0 +1,23 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+module vetm_null
+
+#if defined(ARCH_ARM_FEAT_TRF) && ARCH_ARM_FEAT_TRF
+
+subscribe boot_cold_init()
+
+subscribe boot_cpu_cold_init()
+
+subscribe boot_cpu_warm_init()
+
+subscribe vcpu_load_state()
+
+subscribe vcpu_activate_thread(thread, options)
+
+#else // !ARCH_ARM_FEAT_TRF
+
+subscribe vdevice_access_fixed_addr
+
+#endif

@@ -1,0 +1,18 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+#if defined(HYPERCALLS)
+extend hyp_api_flags0 bitfield {
+	delete	virtio_mmio;
+	9	virtio_mmio bool = 1;
+};
+#endif
+
+extend virtio_transport_type enumeration {
+	MMIO = 0;
+};
+
+extend cap_rights_virtio_backend bitfield {
+	1	bind_mmio_frontend_virq	bool;
+};

@@ -1,0 +1,19 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define virtio_mmio_frontend_bind_virq hypercall {
+	call_num	0x4a;
+	virtio_backend	input type cap_id_t;
+	vic		input type cap_id_t;
+	virq		input type virq_t;
+	res0		input uregister;
+	error		output enumeration error;
+};
+
+define virtio_mmio_frontend_unbind_virq hypercall {
+	call_num	0x4b;
+	virtio_backend	input type cap_id_t;
+	res0		input uregister;
+	error		output enumeration error;
+};

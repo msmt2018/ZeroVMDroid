@@ -1,0 +1,22 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define range_tree structure {
+	write_lock	structure spinlock;
+	nr_rotations	uint64(atomic);
+};
+
+define range_tree_node structure {
+	base	size;
+	size	size;
+};
+
+define range_tree_lookup_result structure {
+	node	pointer structure range_tree_node;
+	size	size;
+};
+
+define range_tree_node_type enumeration {
+	none;
+};

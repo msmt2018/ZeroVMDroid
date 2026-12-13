@@ -1,0 +1,9 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define global_options bitfield<64> {
+};
+
+define global_cpu_options bitfield<64> {
+};

@@ -1,0 +1,114 @@
+// Automatically generated. Do not modify.
+//
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+#extends hypercall_api
+#implements respond
+#def prefix: $internal_prefix
+
+\#include <hypconstants.h>
+\#include <asm/asm_defs.inc>
+
+\#if defined(ARCH_ARM_FEAT_BTI)
+#define BTI_J	bti j
+#define BTI_NOP	nop
+#define HYPERCALL_ALIGN	0x10
+\#else
+#define BTI_J
+#define BTI_NOP
+#define HYPERCALL_ALIGN	0x8
+\#endif
+
+\#if (ARCH_SANITIZE_STACK_SIZE % 16) != 0
+\#error ARCH_SANITIZE_STACK_SIZE alignment
+\#endif
+
+#if len($hypcall_dict)
+function hypercall_table align=16
+#for hypcall_num in range(0, max($hypcall_dict.keys()) + 1)
+$hypcall_num:
+    #if $hypcall_num not in $hypcall_dict
+	BTI_J
+	mov	x0, ENUM_ERROR_UNIMPLEMENTED
+	b	vcpu_${prefix}return_sanitize_x1
+	BTI_NOP	// Align hypercall
+    #else
+	#set $hypcall = $hypcall_dict[$hypcall_num]
+	#set $num_in = len($hypcall.inputs)
+	#set $num_out = len($hypcall.outputs)
+	#set $sensitive = $hypcall.properties.get('sensitive', False)
+	BTI_J
+	adr	x9, ${prefix}${hypcall.name}__c_wrapper
+	#if $num_out <= 2
+	## return fits in registers
+#if $sensitive
+#error unimplemented
+#end if
+	b	vcpu_${prefix}entry_x${num_in}_x${num_out}
+	#else
+	## return is larger than two registers and must be indirect
+#if $sensitive
+	b	vcpu_${prefix}entry_x${num_in}_sensitive
+#else
+	b	vcpu_${prefix}entry_x${num_in}_slow
+#end if
+	#end if
+	BTI_NOP	// Align hypercall
+    #end if
+.if . - ${hypcall_num}b != HYPERCALL_ALIGN
+.err // bad alignment
+.endif
+#end for
+function_end hypercall_table
+
+#for out in ["x0", "x1", "x2", "slow", "sensitive"]
+function vcpu_${prefix}entry_x0_${out} align=64
+#for input in range(0, 8)
+#set $next_in = $input + 1
+	## sanitise unused HVC argument registers
+	mov	x${input}, xzr
+function_chain vcpu_${prefix}entry_x${input}_${out}, vcpu_${prefix}entry_x${next_in}_${out}
+#end for
+#if $out in ["slow", "sensitive"]
+	// Allocate stack space for the maximum allowed return size
+	sub	sp, sp, 64
+	mov	x8, sp
+
+	// Zero-initialise the allocated stack space, since any unused returns
+	// in the struct may be left uninitialised by the compiler and returned
+	// to the caller.
+	stp	xzr, xzr, [sp, #0]
+	stp	xzr, xzr, [sp, #16]
+	stp	xzr, xzr, [sp, #32]
+	stp	xzr, xzr, [sp, #48]
+
+	// Jump to the C handler
+	blr	x9
+
+	// Load x0..x7 from the return structure on the stack
+	ldp	x0, x1, [sp, #0]
+	ldp	x2, x3, [sp, #16]
+	ldp	x4, x5, [sp, #32]
+	ldp	x6, x7, [sp, #48]
+	add	sp, sp, 64
+#if $out == "sensitive"
+
+	// Zero any sensitive stack values
+	sub	x9, sp, ARCH_SANITIZE_STACK_SIZE
+	mov	x10, sp
+local zero_stack:
+	stp	xzr, xzr, [x9], 16
+	cmp	x9, x10
+	bne	LOCAL(zero_stack)
+#end if
+
+	b	vcpu_${prefix}return_sanitize_x8
+#else
+	blr	x9
+	b	vcpu_${prefix}return_sanitize_${out}
+#end if
+function_end vcpu_${prefix}entry_x8_${out}
+
+#end for
+#end if

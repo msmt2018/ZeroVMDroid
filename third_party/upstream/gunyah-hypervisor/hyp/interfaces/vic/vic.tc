@@ -1,0 +1,31 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+#if !defined(IRQ_NULL)
+extend cap_rights_hwirq bitfield {
+	1	bind_vic	bool;
+};
+#endif
+
+extend cap_rights_vic bitfield {
+	0	bind_source	bool;
+};
+
+#if defined(HYPERCALLS)
+extend hyp_api_flags0 bitfield {
+	delete	vic;
+	3	vic bool = 1;
+};
+#endif
+
+define vic_option_flags public bitfield<64> {
+	0	max_msis_valid		bool = 1;
+	1	disable_default_addr	bool = 1;
+	63:2	res0_0			uregister = 0;
+};
+
+define vic_msi_source_config public bitfield<64> {
+	15:0	index		uint16;
+	63:16	res0		uint64(const) = 0;
+};

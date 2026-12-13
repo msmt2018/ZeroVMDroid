@@ -1,0 +1,31 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define asm_ordering_dummy structure {
+	dummy char;
+};
+
+define AARCH64_INST_EXCEPTION_VAL constant uint32 = 0xd4000000;
+define AARCH64_INST_EXCEPTION_MASK constant uint32 = 0xff000000;
+
+define AARCH64_INST_EXCEPTION_IMM16_MASK constant uint32 = 0x001fffe0;
+define AARCH64_INST_EXCEPTION_IMM16_SHIFT constant type count_t = 5;
+
+define AARCH64_INST_EXCEPTION_SUBTYPE_HLT_VAL constant uint32 = 0x00400000;
+define AARCH64_INST_EXCEPTION_SUBTYPE_MASK constant uint32 = 0x00e0001f;
+
+#if defined(ARCH_ARM_FEAT_PAuth)
+define aarch64_pauth_key structure(aligned(16)) {
+	lo	uint64;
+	hi	uint64;
+};
+
+define aarch64_pauth_keys structure(aligned(16)) {
+	da	structure aarch64_pauth_key;
+	db	structure aarch64_pauth_key;
+	ia	structure aarch64_pauth_key;
+	ib	structure aarch64_pauth_key;
+	ga	structure aarch64_pauth_key;
+};
+#endif // defined(ARCH_ARM_FEAT_PAuth)

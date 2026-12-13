@@ -1,0 +1,63 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+#if defined(HYPERCALLS)
+extend hyp_api_flags0 bitfield {
+	delete	vcpu_run;
+	11	vcpu_run bool = 1;
+};
+extend hyp_api_flags1 bitfield {
+	delete	vcpu_run_no_timer_wakeup;
+	32	vcpu_run_no_timer_wakeup bool = 1;
+};
+#endif
+define vcpu_run_state public enumeration(explicit) {
+	// VCPU is ready to run on the next vcpu_run hypercall.
+	ready = 0;
+
+	// VCPU is sleeping until an interrupt arrives. The wakeup IRQ will be
+	// asserted when that occurs.
+	//
+	// The first state data word contains a platform-specific description
+	// of the sleep state. For example, for AArch64 VMs with PSCI enabled,
+	// this contains the PSCI suspend state.
+	//
+	// The second state data word contains a vcpu_run_wakeup_from_state
+	// enumeration, which is a platform-specific description of the reason
+	// the VCPU is expecting a wakeup.
+	expects_wakeup = 1;
+
+	// VCPU is powered off and cannot execute until another VCPU triggers
+	// a power-on event. The wakeup IRQ will be asserted when that occurs.
+	// The first state data word will be a vcpu_run_poweroff_flags bitmap.
+	powered_off = 2;
+
+	// VCPU is blocked in EL2 for an unspecified reason. This state is
+	// normally transient, and the EL1 caller should retry after yielding.
+	blocked = 3;
+
+	// 4, 5, 7 reserved for addrspace module
+
+	// VCPU has an unrecoverable fault.
+	fault = 6;
+
+	// VCPU is sleeping until an interrupt or timeout expires. See
+	// 'expects_wakeup'. This run_state extends the ABI to return a timeout
+	// to the caller which indicates the expected wake-up time in lieu of
+	// any earlier interrupt wakeup.
+	expects_wakeup_or_timeout = 8;
+};
+
+// Type of the first state data word for VCPU_RUN_STATE_POWERED_OFF.
+define vcpu_run_poweroff_flags public bitfield<32> {
+	// True if the VCPU has permanently exited and cannot be powered on.
+	0		exited		bool;
+	others		unknown = 0;
+};
+
+define vcpu_run_wakeup_from_state public enumeration(explicit) {
+	// For backwards compatibility with hypervisors that didn't specify
+	// the cause of the sleep. Should not be used.
+	unspecified = 0;
+};

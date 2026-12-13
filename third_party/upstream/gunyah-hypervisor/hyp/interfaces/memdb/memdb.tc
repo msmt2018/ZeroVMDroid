@@ -1,0 +1,25 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define memdb_type enumeration {
+	NOTYPE = 0;
+	PARTITION;
+	ALLOCATOR;
+	EXTENT;
+	TRACE;
+};
+
+define memdb_obj_type structure {
+	object	uintptr;
+	type	enumeration memdb_type;
+};
+
+extend error enumeration {
+	MEMDB_EMPTY = 110;
+	MEMDB_NOT_OWNER = 111;
+};
+
+extend trace_class enumeration {
+	MEMDB = 7;
+};

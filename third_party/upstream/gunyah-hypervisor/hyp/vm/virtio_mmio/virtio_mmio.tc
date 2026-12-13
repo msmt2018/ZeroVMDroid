@@ -1,0 +1,59 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define virtio_mmio structure {
+	vdevice			structure vdevice(contained);
+	regs			pointer structure virtio_mmio_regs;
+
+	virq_source		structure virq_source(contained);
+#if defined(PLATFORM_NO_DEVICE_ATTR_ATOMIC_UPDATE) && \
+	PLATFORM_NO_DEVICE_ATTR_ATOMIC_UPDATE
+	interrupt_lock		structure spinlock;
+#endif
+	notify_bitmap		type register_t(atomic);
+
+	banking_lock		structure spinlock;
+	dev_feat_sel		type index_t;
+	drv_feat_sel		type index_t;
+	queue_sel		type index_t;
+};
+
+define virtio_mmio_regs structure(aligned(PGTABLE_HYP_PAGE_SIZE)) {
+	magic_value @ 0x000		uint32(atomic);
+	version @ 0x004			uint32(atomic);
+	dev_id @ 0x008			uint32(atomic);
+	vendor_id @ 0x00c		uint32(atomic);
+	dev_feat @ 0x010		uint32(atomic);
+	dev_feat_sel @ 0x014		uint32(atomic);
+	drv_feat @ 0x020		uint32(atomic);
+	drv_feat_sel @ 0x024		uint32(atomic);
+	queue_sel @ 0x030		uint32(atomic);
+	queue_num_max @ 0x034		uint32(atomic);
+	queue_num @ 0x038		uint32(atomic);
+	queue_ready @ 0x044		uint32(atomic);
+	queue_notify @ 0x050		uint32(atomic);
+	interrupt_status @ 0x060	bitfield virtio_interrupt(atomic);
+	interrupt_ack @ 0x064		bitfield virtio_interrupt(atomic);
+	status @ 0x070			bitfield virtio_status(atomic);
+	queue_desc_low @ 0x080		uint32(atomic);
+	queue_desc_high @ 0x084		uint32(atomic);
+	queue_drv_low @ 0x090		uint32(atomic);
+	queue_drv_high @ 0x094		uint32(atomic);
+	queue_dev_low @ 0x0a0		uint32(atomic);
+	queue_dev_high @ 0x0a4		uint32(atomic);
+	config_gen @ 0x0fc		uint32(atomic);
+	device_config @ 0x100		union virtio_config_space(contained);
+};
+
+extend virq_trigger enumeration {
+	virtio_mmio_frontend;
+};
+
+extend vdevice_type enumeration {
+	VIRTIO_MMIO;
+};
+
+extend virtio_frontend union {
+	mmio		structure virtio_mmio(contained);
+};

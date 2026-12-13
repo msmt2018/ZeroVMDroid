@@ -1,0 +1,13 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+module memdb
+
+#if defined(UNIT_TESTS)
+subscribe tests_init
+
+subscribe tests_start
+	priority last
+	exclude_preempt_disabled
+#endif

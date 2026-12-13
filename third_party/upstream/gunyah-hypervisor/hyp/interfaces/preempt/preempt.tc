@@ -1,0 +1,6 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define preempt_disabled global structure opaque_lock;
+define preempt_nmi_lock global structure opaque_lock;

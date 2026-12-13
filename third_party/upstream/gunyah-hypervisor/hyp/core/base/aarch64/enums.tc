@@ -1,0 +1,219 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier; BSD-3-Clause
+
+extend esr_ec enumeration {
+	SVC64			= 0x15;
+	HVC64_EL2		= 0x16;
+	SMC64_EL2		= 0x17;
+	SYSREG			= 0x18;
+	SP_ALIGN		= 0x26;
+	FP32			= 0x28;
+	FP64			= 0x2c;
+	SERROR			= 0x2f;
+	BREAK_LO		= 0x30;
+	BREAK			= 0x31;
+	STEP_LO			= 0x32;
+	STEP			= 0x33;
+	WATCH_LO		= 0x34;
+	WATCH			= 0x35;
+	BKPT			= 0x38;
+	VECTOR32_EL2		= 0x3a;
+	BRK			= 0x3c;
+};
+
+#if defined(ARCH_ARM_FEAT_PAuth)
+extend esr_ec enumeration {
+	PAUTH			= 0x09;
+#if defined(ARCH_ARM_FEAT_NV)
+	ERET			= 0x1a;
+#endif
+#if defined(ARCH_ARM_FEAT_FPAC)
+	FPAC			= 0x1c;
+#endif
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_BTI)
+extend esr_ec enumeration {
+	BTI			= 0x0d;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_SVE)
+extend esr_ec enumeration {
+	SVE			= 0x19;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_LS64)
+extend esr_ec enumeration {
+	LD64B_ST64B		= 0x0a;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_TME)
+extend esr_ec enumeration {
+	TSTART			= 0x1b;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_SME)
+extend esr_ec enumeration {
+	SME			= 0x1d;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_RME)
+extend esr_ec enumeration {
+	RME			= 0x1e;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_MOPS)
+extend esr_ec enumeration {
+	MOPS			= 0x27;
+};
+#endif
+
+extend iss_da_ia_fsc enumeration {
+	TRANSLATION_L0		= 0x04;
+	ACCESS_FLAG_L0		= 0x08;
+	PERMISSION_L0		= 0x0c;
+	SYNC_TAG_CHECK		= 0x11;
+	SYNC_EXTERN_WALK_L0	= 0x14;
+	SYNC_PARITY_ECC_WALK_L0	= 0x1c;
+	ALIGNMENT		= 0x21;
+	IMP_DEF_LOCKDOWN	= 0x34;
+	IMP_DEF_ATOMIC		= 0x35;
+	SECTION_DOMAIN		= 0x3d;
+	PAGE_DOMAIN		= 0x3e;
+};
+
+#if defined(ARCH_ARM_FEAT_HAFDBS)
+extend iss_da_ia_fsc enumeration {
+	ATOMIC_HW_UPDATE	= 0x31;
+};
+#endif
+
+define iss_da_ia_set enumeration {
+	UER		= 0b00;
+	UC		= 0b10;
+	UEO_CE		= 0b11;
+};
+
+define iss_serror_aet enumeration {
+	UC		= 0b000;
+	UEU		= 0b001;
+	UEO		= 0b010;
+	UER		= 0b011;
+	CE		= 0b110;
+};
+
+define iss_serror_dfsc enumeration {
+	Uncategorised	= 0b000000;
+	Async_Int	= 0b010001;
+};
+
+#if defined(ARCH_ARM_FEAT_SME)
+define iss_sme_smtc enumeration {
+	access_trap	= 0b000;
+	streaming	= 0b001;
+	non_streaming	= 0b010;
+	inactive_za	= 0b011;
+};
+#endif
+
+define spsr_64bit_mode enumeration {
+	el0t		= 0x00;
+	el1t		= 0x04;
+	el1h		= 0x05;
+	el2t		= 0x08;
+	el2h		= 0x09;
+};
+
+define currentel_el enumeration {
+	el0		= 0x00;
+	el1;
+	el2;
+	el3;
+};
+
+define tcr_tg0 enumeration {
+	GRANULE_SIZE_4KB	= 0b00;
+	GRANULE_SIZE_16KB	= 0b10;
+	GRANULE_SIZE_64KB	= 0b01;
+};
+
+define tcr_tg1 enumeration {
+	GRANULE_SIZE_4KB	= 0b10;
+	GRANULE_SIZE_16KB	= 0b01;
+	GRANULE_SIZE_64KB	= 0b11;
+};
+
+define tcr_rgn enumeration {
+	NORMAL_NONCACHEABLE	= 0b00;
+	NORMAL_WRITEBACK_RA_WA	= 0b01;
+	NORMAL_WRITETHROUGH_RA	= 0b10;
+	NORMAL_WRITEBACK_RA	= 0b11;
+};
+
+define tcr_sh enumeration {
+	NON_SHAREABLE		= 0b00;
+	OUTER_SHAREABLE		= 0b10;
+	INNER_SHAREABLE		= 0b11;
+};
+
+define tcr_ps enumeration {
+	SIZE_32BITS = 0b000;
+	SIZE_36BITS = 0b001;
+	SIZE_40BITS = 0b010;
+	SIZE_42BITS = 0b011;
+	SIZE_44BITS = 0b100;
+	SIZE_48BITS = 0b101;
+	SIZE_52BITS = 0b110;
+};
+
+#ifdef ARCH_ARM_FEAT_TLBIRANGE
+define tlbi_range_tg enumeration {
+	GRANULE_SIZE_4KB	= 0b01;
+	GRANULE_SIZE_16KB	= 0b10;
+	GRANULE_SIZE_64KB	= 0b11;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_SVE)
+define cpacr_zen enumeration {
+	trap_el0		= 0x01;
+	trap_all		= 0x02;
+	trap_none		= 0x03;
+};
+
+define cptr_zen enumeration {
+	trap_tge		= 0x01;
+	trap_all		= 0x02;
+	trap_none		= 0x03;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_SME)
+define cptr_smen enumeration {
+	trap_tge		= 0x01;
+	trap_all		= 0x02;
+	trap_none		= 0x03;
+};
+
+define smidr_sh enumeration {
+	affinity		= 0b00;
+	reserved		= 0b01;
+	not_shared		= 0b10;
+	shared			= 0b11;
+};
+#endif
+
+#if defined(ARCH_ARM_FEAT_WFxT)
+extend iss_wfx_ti enumeration {
+	WFIT		= 0b10;
+	WFET		= 0b11;
+};
+#endif

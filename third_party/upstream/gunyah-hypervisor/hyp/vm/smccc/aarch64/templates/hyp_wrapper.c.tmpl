@@ -1,0 +1,126 @@
+## © 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+##
+## SPDX-License-Identifier: BSD-3-Clause
+// Automatically generated. Do not modify.
+
+#extends hypercall_api
+#implements respond
+#def prefix: hypercall_
+#set $wrapper_suffix = "__hyp_wrapper"
+
+\#include <assert.h>
+\#include <hyptypes.h>
+
+\#include <compiler.h>
+\#include <hypcall_def.h>
+\#include <thread.h>
+\#include <trace.h>
+
+\#include "smccc_hypercall.h"
+
+#def input_cast(variable, val)
+#if variable.category == 'bitfield'
+## FIXME: this is an implementation detail of the type system
+${variable.type_name}_cast((uint${8 * variable.size}_t)${val})#slurp
+#elif variable.category == 'union'
+(${variable.ctype}){ .raw = ${val} }#slurp
+#else
+(${variable.ctype})${val}#slurp
+#end if
+#end def
+
+#def input_var_trace(variable):
+    (register_t)${register_expr(variable)}#slurp
+#end def
+
+#def output_var_trace(reg, variable):
+    #set index = int(reg[1:])
+    args[$(index)]#slurp
+#end def
+
+#for hypcall_num in sorted($hypcall_dict.keys())
+#set $hypcall = $hypcall_dict[$hypcall_num]
+
+#set $num_in = len($hypcall.inputs)
+#set $num_out = len($hypcall.outputs)
+
+#if $num_in > 8 or $num_out > 8
+#error too many hypcall arguments: ${hypcall.name}: input $num_in, output $num_out
+#end if
+
+#set $sensitive = $hypcall.properties.get('sensitive', False)
+
+static void
+${hypcall.name}${wrapper_suffix}(register_t *args) EXCLUDE_PREEMPT_DISABLED {
+    #if $hypcall.outputs
+        $return_type($hypcall) ret_;
+    #end if
+
+    #for i, input in enumerate($hypcall.inputs)
+        #set $val = "args[{:d}]".format($i + 1)
+${input[1].ctype} ${input[1].name} = $input_cast(input[1], $val);
+    #end for
+
+#if $sensitive
+    TRACE(USER, HYPERCALL, "$hypcall.name");
+#else
+    $trace_hypcall_entry($hypcall, lambda x,y: $input_var_trace(y))
+#end if
+
+    $hypcall_check_inputs($hypcall)
+
+    ## call the implementation
+    #if $hypcall.outputs
+    ret_ =
+    #end if
+    $prefix${hypcall.name}(#slurp
+    #set sep=''
+    #for i, input in $hypcall.inputs
+        #if not $input.ignore
+	    ${sep}$input.name
+            #set sep=', '
+        #end if
+    #end for
+    );
+
+    goto out;
+
+out:
+    ## return the result, if any
+    #if len(hypcall.outputs) > 1
+        #set xar=0
+        #for i, output in hypcall.outputs
+            ##
+            ## assuming complex struct, we only return the first
+            ## 'register_t'.
+            ##
+            args[$xar] = (register_t)(ret_.$register_expr($output));
+            #set xar=xar+1
+        #end for
+    #else if hypcall.outputs
+        args[0] = (register_t)ret_;
+    #end if
+
+#if not $sensitive
+    $trace_hypcall_exit($hypcall, lambda x,y: $output_var_trace(x, y))
+#end if
+}
+
+#end for
+
+void
+smccc_hypercall_table_wrapper(count_t hyp_num, register_t *args) {
+	TRACE(USER, HYPERCALL, "SMCCC Hyp");
+
+	switch (hyp_num) {
+#for hypcall_num in sorted($hypcall_dict.keys())
+#set $hypcall = $hypcall_dict[$hypcall_num]
+		case $hypcall_num:
+			${hypcall.name}${wrapper_suffix}(args);
+			break;
+#end for
+		default:
+			args[0] = (register_t)SMCCC_UNKNOWN_FUNCTION64;
+			break;
+	}
+}

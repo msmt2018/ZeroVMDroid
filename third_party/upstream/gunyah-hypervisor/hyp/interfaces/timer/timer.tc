@@ -1,0 +1,18 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define ticks_t public newtype uint64;
+define nanoseconds_t public newtype uint64;
+define microseconds_t public newtype uint64;
+define milliseconds_t public newtype uint64;
+
+define TIMER_NANOSECS_IN_SECOND constant type nanoseconds_t = 1000000000;
+define TIMER_MICROSECS_IN_SECOND constant type microseconds_t = 1000000;
+define TIMER_MILLISECS_IN_SECOND constant type microseconds_t = 1000;
+
+define timer structure {
+};
+
+define timer_action enumeration {
+};

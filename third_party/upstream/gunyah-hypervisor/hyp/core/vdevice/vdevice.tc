@@ -1,0 +1,17 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+extend memextent object {
+	vdevice		pointer(atomic) structure vdevice;
+};
+
+extend vdevice structure {
+	lock		structure spinlock;
+	addrspace	pointer object addrspace;
+	range		structure range_tree_node(contained);
+};
+
+extend addrspace object {
+	vdevice_tree	structure range_tree;
+};

@@ -1,0 +1,84 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+module gicv3
+
+subscribe irq_init
+
+// Since other modules might be enabling their hardware interrupts in
+// cpu_cold_init, we need to make sure GIC's handler for this event runs before
+// the handlers of the other modules.
+subscribe boot_cpu_cold_init
+	priority 10
+
+subscribe boot_cpu_warm_init
+	require_preempt_disabled
+
+subscribe idle_yield()
+	// Execute immediately before the WFI
+	priority last
+
+subscribe power_cpu_suspend()
+	unwinder gicv3_handle_power_cpu_resume()
+	// This writes to the GIC which is slow, so run it late
+	priority -10
+	require_preempt_disabled
+
+subscribe power_cpu_resume()
+	require_preempt_disabled
+
+#if defined(INTERFACE_VCPU) && INTERFACE_VCPU && GICV3_HAS_1N
+
+subscribe vcpu_poweron(vcpu)
+	unwinder(vcpu)
+	require_scheduler_lock(vcpu)
+
+subscribe vcpu_poweroff(current)
+	require_scheduler_lock(current)
+
+#endif // INTERFACE_VCPU && GICV3_HAS_1N
+
+#if defined(GICV3_ENABLE_VPE) && GICV3_ENABLE_VPE
+subscribe scheduler_affinity_changed(thread, prev_cpu, next_cpu)
+	require_scheduler_lock(thread)
+
+#if GICV3_HAS_VLPI_V4_1
+subscribe irq_init
+	handler gicv3_its_vpe_handle_irq_init()
+	priority -1
+
+subscribe object_create_thread
+
+subscribe irq_dispatch[IRQ_RANGE_TYPE_GICV3_VPE_DOORBELL]
+	handler gicv3_its_vpe_handle_irq_dispatch_doorbell(offset)
+	require_rcu_read
+
+#endif // GICV3_HAS_VLPI_V4_1
+#endif // defined(GICV3_ENABLE_VPE) && GICV3_ENABLE_VPE
+
+#if GICV3_HAS_ITS
+subscribe abort_kernel()
+
+subscribe object_create_gicv3_its
+
+#if defined(INTERFACE_ROOTVM)
+subscribe rootvm_init(root_partition, root_cspace, qcbor_enc_ctxt)
+#endif //INTERFACE_ROOTVM
+#endif // GICV3_HAS_ITS
+
+subscribe boot_hypervisor_handover
+	require_preempt_disabled
+
+subscribe power_cpu_online()
+	require_preempt_disabled
+
+subscribe power_cpu_offline()
+	require_preempt_disabled
+
+#if defined(PLATFORM_ENABLE_SYSTEM_SUSPEND) && PLATFORM_ENABLE_SYSTEM_SUSPEND
+subscribe power_system_suspend()
+	unwinder gicv3_handle_power_system_resume()
+
+subscribe power_system_resume()
+#endif // GICV3_HAS_ITS && PLATFORM_ENABLE_SYSTEM_SUSPEND

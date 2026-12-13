@@ -1,0 +1,70 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define MEMEXTENT_MAX_MAPS constant type count_t = 4;
+
+extend addrspace object {
+	basic_mapping_list	structure list;
+};
+
+define memextent_map_arg structure {
+	addrspace	pointer object addrspace;
+	vbase		type vmaddr_t;
+	pbase		type paddr_t;
+	memtype		enumeration pgtable_vm_memtype;
+	user_access	enumeration pgtable_access;
+	kernel_access	enumeration pgtable_access;
+	fail_addr	type paddr_t;
+	map_flags	bitfield addrspace_map_flags;
+};
+
+define memextent_unmap_arg structure {
+	addrspace	pointer object addrspace;
+	vbase		type vmaddr_t;
+	pbase		type paddr_t;
+	map_flags	bitfield addrspace_map_flags;
+};
+
+define memextent_basic_mapping structure {
+	// RCU-protected addrspace pointer
+	addrspace		pointer(atomic) object addrspace;
+	mapping_list_node	structure list_node(contained);
+	vbase			type vmaddr_t;
+	attrs			bitfield memextent_mapping_attrs;
+	retained		bool;
+};
+
+define memextent_map_ptr union(lockable) {
+	basic	pointer structure memextent_basic_mapping;
+};
+
+extend memextent object {
+	lock			structure spinlock;
+	phys_base		type paddr_t;
+	size			size;
+	memtype			enumeration memextent_memtype;
+	access			enumeration pgtable_access;
+	children_list		structure list;
+	children_list_node	structure list_node(contained);
+	mappings		union memextent_map_ptr;
+	active			bool;
+	device_mem		bool;
+#if !defined(PLATFORM_RAM_NO_SANITISE_ON_RESET)
+	sanitise_on_reset	bool;
+#endif
+	attached_address	uintptr;
+	attached_size		size;
+};
+
+define memextent_clean_flags bitfield<32> {
+	auto	zero	bool;
+	auto	flush	bool;
+};
+
+#if defined(HYPERCALLS)
+extend hyp_api_flags0 bitfield {
+	delete	memextent;
+	6	memextent bool = 1;
+};
+#endif

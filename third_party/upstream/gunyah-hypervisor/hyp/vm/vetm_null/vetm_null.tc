@@ -1,0 +1,11 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+#if defined(ARCH_ARM_FEAT_TRF) && ARCH_ARM_FEAT_TRF
+
+extend global_options bitfield {
+	auto		vetm_null_allow_sysregs		bool;
+};
+
+#endif // ARCH_ARM_FEAT_TRF

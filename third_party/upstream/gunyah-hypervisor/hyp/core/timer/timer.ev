@@ -1,0 +1,32 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+module timer
+
+subscribe boot_cold_init
+
+subscribe ipi_received[IPI_REASON_TIMER_QUEUE_SYNC]()
+	require_preempt_disabled
+
+#if !defined(UNIT_TESTS) || !UNIT_TESTS
+subscribe rootvm_init(hyp_env)
+#endif
+
+subscribe platform_timer_expiry
+	require_preempt_disabled
+
+subscribe power_cpu_suspend()
+	unwinder timer_handle_power_cpu_resume()
+	// Run early since it may reject suspends
+	priority 100
+	require_preempt_disabled
+
+subscribe power_cpu_resume()
+	require_preempt_disabled
+
+subscribe power_cpu_online()
+	require_preempt_disabled
+
+subscribe power_cpu_offline()
+	require_preempt_disabled

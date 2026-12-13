@@ -1,0 +1,56 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define RANGE_MAP_PHYS_BITS constant type count_t = 44;
+define RANGE_MAP_VBASE_BITS constant type count_t = 48;
+
+extend addrspace object {
+	sparse_mapping_list	structure list;
+};
+
+define memextent_map_range bitfield<64> {
+	auto<RANGE_MAP_VBASE_BITS>
+				vbase		type vmaddr_t;
+	auto<8>			memtype		enumeration pgtable_vm_memtype;
+	auto<3>			user_access	enumeration pgtable_access;
+	auto<3>			kernel_access	enumeration pgtable_access;
+	// For unmap operations, we only care about comparing vbases, so this
+	// flag indicates that we should ignore the mapping attributes.
+	auto			ignore_attrs	bool;
+};
+
+extend range_map_type enumeration {
+	memextent_mapping;
+};
+
+extend range_map_value union {
+	me_map		bitfield memextent_map_range;
+};
+
+extend range_map_callback enumeration {
+	memextent_unmap;
+};
+
+define memextent_sparse_range_arg structure {
+	addrspace	pointer object addrspace;
+	memextent	pointer object memextent;
+	map_flags	bitfield addrspace_map_flags;
+};
+
+extend range_map_arg union {
+	memextent_sparse_arg
+			pointer structure memextent_sparse_range_arg;
+};
+
+define memextent_sparse_mapping structure {
+	// RCU-protected addrspace pointer
+	addrspace		pointer(atomic) object addrspace;
+	mapping_list_node	structure list_node(contained);
+	range_map		structure range_map;
+	retained		bool;
+};
+
+extend memextent_map_ptr union {
+	sparse		pointer structure memextent_sparse_mapping;
+};

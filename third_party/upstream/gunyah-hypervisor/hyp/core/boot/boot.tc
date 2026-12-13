@@ -1,0 +1,11 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define boot_env_phys_range public structure {
+	base type paddr_t;
+	size size;
+};
+
+define hyp_env_data structure {
+};

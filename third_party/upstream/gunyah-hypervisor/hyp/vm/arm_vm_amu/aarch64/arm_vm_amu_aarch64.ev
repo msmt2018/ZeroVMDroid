@@ -1,0 +1,21 @@
+// © 2021 Qualcomm Innovation Center, Inc. All rights reserved.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+module arm_vm_amu
+
+#if defined(ARCH_ARM_FEAT_AMUv1) || defined(ARCH_ARM_FEAT_AMUv1p1)
+subscribe boot_cpu_cold_init
+
+subscribe vcpu_activate_thread
+
+subscribe thread_context_switch_pre(next)
+
+subscribe thread_context_switch_post(prev)
+
+// The AMU counters are read often, give them a higher priority
+subscribe vcpu_trap_sysreg_read
+	priority 10
+
+subscribe vcpu_trap_sysreg_write
+#endif

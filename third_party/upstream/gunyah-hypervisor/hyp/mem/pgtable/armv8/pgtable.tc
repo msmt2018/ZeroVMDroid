@@ -1,0 +1,498 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// FIXME: move this to the vm/address space module
+define vmid_t public newtype uint16;
+
+#if PGTABLE_HYP_PAGE_SIZE != PGTABLE_VM_PAGE_SIZE
+// There are many assumptions these are equal.
+#error Unsupported PAGE_SIZE configuration
+#endif
+
+#if defined(ARCH_AARCH64_USE_S2FWB)
+#if !defined(ARCH_ARM_FEAT_S2FWB)
+#error S2FWB requires ARCH_ARM_FEAT_S2FWB
+#endif
+#error S2FWB support not implemented
+#else
+extend pgtable_vm_memtype enumeration {
+	DEVICE_nGnRnE	= 0;
+	DEVICE_nGnRE	= 1;
+	DEVICE_nGRE	= 2;
+	DEVICE_GRE	= 3;
+
+	NORMAL_NC	= 0b0101;
+	NORMAL_ONC_IWT	= 0b0110;
+	NORMAL_ONC_IWB	= 0b0111;
+	NORMAL_OWT_INC	= 0b1001;
+	NORMAL_WT	= 0b1010;
+	NORMAL_OWT_IWB	= 0b1011;
+	NORMAL_OWB_INC	= 0b1101;
+	NORMAL_OWB_IWT	= 0b1110;
+	NORMAL_WB	= 0b1111;
+};
+#endif
+
+// FIXME: define these as a stronger types
+define vmsa_upper_attrs_t newtype uint16;
+define vmsa_lower_attrs_t newtype uint16;
+
+// FIXME: assume LPA is no defined
+define vmsa_general_entry bitfield<64> {
+	0		is_valid		bool = 0;
+	1		is_table		bool = 0;
+	63:2		unknown = 0;
+};
+
+define vmsa_level_table_t newtype bitfield vmsa_general_entry(atomic);
+
+define vmsa_block_entry bitfield<64> {
+	1:0		type			uint8(const) = 0b1;
+	11:2		lower_attrs		type vmsa_lower_attrs_t = 0;
+	15:12		unknown = 0;
+#if defined(ARCH_ARM_FEAT_BBM)
+	16		nT			bool = 0;
+#else
+	16		unknown = 0;
+#endif
+	47:17		OutputAddress		type paddr_t lsl(17);
+	63:48		upper_attrs		type vmsa_upper_attrs_t = 0;
+};
+
+define vmsa_table_entry bitfield<64> {
+	1:0		type			uint8(const) = 0b11;
+	11:2		SW_Ignored1		uint16 = 0;
+	47:12		NextLevelTableAddress	type paddr_t lsl(12);
+	51:48		unknown = 0;
+	58:52		SW_Ignored2		uint16 = 0;
+	/* ignore the attributes for table entry */
+	63:59		unknown = 0;
+};
+
+// FIXME: assume LPA is not defined, or else for granule 64K,
+// layout is different
+define vmsa_page_entry bitfield<64> {
+	1:0		type			uint8(const) = 0b11;
+	11:2		lower_attrs		type vmsa_lower_attrs_t = 0;
+	47:12		OutputAddress		type paddr_t lsl(12);
+	63:48		upper_attrs		type vmsa_upper_attrs_t = 0;
+};
+
+// Common type for page/block entry attribute
+define vmsa_page_and_block_attrs_entry bitfield<64> {
+	1:0		type			uint8(const) = 0b11;
+	11:2		lower_attrs		type vmsa_lower_attrs_t = 0;
+	47:12		unknown = 0;
+	63:48		upper_attrs		type vmsa_upper_attrs_t = 0;
+};
+
+// union type for use where the entry type is unknown
+define vmsa_entry union {
+		base bitfield vmsa_general_entry;
+		page bitfield vmsa_page_entry;
+		block bitfield vmsa_block_entry;
+		table bitfield vmsa_table_entry;
+		attrs bitfield vmsa_page_and_block_attrs_entry;
+};
+
+// common lower attribute structure
+define vmsa_common_lower_attrs bitfield<10> {
+	5:0		unknown;
+	7:6		SH			enumeration vmsa_shareability;
+	8		AF			bool(const);
+	9		unknown;
+};
+
+// common upper attribute structure (in the high 14 bits)
+define vmsa_common_upper_attrs bitfield<16> {
+	2:0		unknown = 0;
+	3		DBM			bool = 0;
+	4		cont			bool = 0;
+	6:5		unknown = 0;
+	10:7		unknown = 0;
+	14:11		PBHA			uint8 = 0;
+	15		unknown = 0;
+};
+
+// page and block stage-1 upper attributes (in the high 14 bits)
+define vmsa_stg1_upper_attrs bitfield<16> {
+#if defined(ARCH_ARM_FEAT_BTI)
+	1:0		res0			uint8(const) = 0;
+	2		GP			bool = 0;
+#else
+	2:0		res0			uint8(const) = 0;
+#endif
+	3		DBM			bool = 0;
+	4		cont			bool = 0;
+#if defined(ARCH_ARM_FEAT_VHE)
+	5		PXN			bool = 1;
+	6		UXN			bool = 1;
+#else
+	5		unknown = 0;
+	6		XN			bool = 1;
+#endif
+	7		SW_55			bool;
+	8		SW_56			bool;
+	9		SW_57			bool;
+	10		SW_58			bool;
+	14:11		PBHA			uint8 = 0;
+	15		Ignored_63		bool;
+};
+
+define vmsa_stg1_ap enumeration(explicit) {
+	EL0_NONE_UPPER_READ_WRITE = 0x0;
+	ALL_READ_WRITE = 0x1;
+	EL0_NONE_UPPER_READ_ONLY = 0x2;
+	ALL_READ_ONLY = 0x3;
+};
+
+define vmsa_shareability enumeration(explicit) {
+	NON_SHAREABLE = 0x0;
+	RESERVED = 0x1;
+	OUTER_SHAREABLE = 0x2;
+	INNER_SHAREABLE = 0x3;
+};
+
+define vmsa_stg1_lower_attrs bitfield<10> {
+	2:0		attr_idx		enumeration pgtable_hyp_memtype = 0;
+	3		NS			bool = 0;
+	// FIXME: could not accept enumeration as constant value, use
+	// actually value instead
+	5:4		AP			enumeration vmsa_stg1_ap = 2;
+	7:6		SH			enumeration vmsa_shareability = 3;
+	8		AF			bool(const) = 1;
+	9		nG			bool = 0;
+};
+
+define vmsa_stg2_upper_attrs bitfield<16> {
+	2:0		unknown = 0;
+	3		DBM			bool = 0;
+	4		cont			bool = 0;
+#if defined(ARCH_ARM_FEAT_XNX)
+	5		PXNxorUXN		bool;
+	6		UXN			bool;
+#else
+	5		unknown = 0;
+	6		XN			bool;
+#endif
+	7		SW_55			bool;
+	8		SW_56			bool;
+	9		SW_57			bool;
+	10		SW_58			bool;
+	// assume ttpbha is implemented
+	14:11		PBHA			uint8 = 0;
+	15		unknown = 0;		// Reserved for SMMU
+};
+
+define vmsa_s2ap enumeration(explicit) {
+	NONE = 0x0;
+	READ_ONLY = 0x1;
+	WRITE_ONLY = 0x2;
+	READ_WRITE = 0x3;
+};
+
+define vmsa_stg2_lower_attrs bitfield<10> {
+	3:0		mem_attr		enumeration pgtable_vm_memtype;
+	5:4		S2AP			enumeration vmsa_s2ap = 0;
+	7:6		SH			enumeration vmsa_shareability = 3;
+	8		AF			bool = 1;
+	9		unknown = 0;
+};
+
+define vmsa_tlbi_va_input bitfield<64> {
+	43:0		VA			type vmaddr_t lsl(12);
+	47:44		TTL			uint8 = 0;
+	63:48		ASID			uint16 = 0;
+};
+
+define vmsa_tlbi_vaa_input bitfield<64> {
+	43:0		VA			type vmaddr_t lsl(12);
+	47:44		TTL			uint8 = 0;
+	63:48		unknown = 0;
+};
+
+define vmsa_tlbi_ipa_input bitfield<64> {
+	35:0		IPA			type vmaddr_t lsl(12);
+	// without LPA implemented, or it's IPA
+	39:36		unknown = 0;
+	43:40		unknown = 0;
+	47:44		TTL			uint8 = 0;
+	62:48		unknown = 0;
+	// if in non-secure env, it's reserved.
+	63		NS			bool = 0;
+};
+
+#ifdef ARCH_ARM_FEAT_TLBIRANGE
+define vmsa_tlbi_va_range_input bitfield<64> {
+	36:0		BaseADDR		uint64;
+	38:37		TTL			uint8 = 0;
+	43:39		NUM			uint8;
+	45:44		SCALE			uint8;
+	47:46		TG			enumeration tlbi_range_tg;
+	63:48		ASID			uint16 = 0;
+};
+
+define vmsa_tlbi_ipa_range_input bitfield<64> {
+	36:0		BaseADDR		uint64;
+	38:37		TTL			uint8 = 0;
+	43:39		NUM			uint8;
+	45:44		SCALE			uint8;
+	47:46		TG			enumeration tlbi_range_tg;
+	62:48		unknown = 0;
+	63		NS			bool = 0;
+};
+
+define TLBI_RANGE_NUM_BITS	constant uint8 = 5;
+define TLBI_RANGE_NUM_MAX	constant uint8 = (1 << TLBI_RANGE_NUM_BITS) - 1;
+define TLBI_RANGE_SCALE_BITS	constant uint8 = 2;
+define TLBI_RANGE_SCALE_MAX	constant uint8 = (1 << TLBI_RANGE_SCALE_BITS) - 1;
+#endif
+
+// Gunyah extensions to table entries (software bit usage)
+extend vmsa_table_entry bitfield {
+	// Use the table entry ignore bits to hold a reference count, keeping
+	// track of the number of entries in the immediately lower level in
+	// addition to the number of modifier threads operating at or below
+	// this entry.
+	delete		SW_Ignored1;
+#if (PGTABLE_HYP_PAGE_SIZE > 4096) || (PGTABLE_VM_PAGE_SIZE > 4096)
+	// For large granules the lower 10 ignored bits are not enough to hold
+	// the reference count; use the upper ignored bits as well. For the
+	// largest granule size, 64KiB, we need 14 bits (max 8192 next level
+	// entries).
+	delete		SW_Ignored2;
+	55:52,11:2	refcount type count_t = 0;
+#else
+	// For 4KiB granules the reference count only needs 10 bits (max 512
+	// next level entries).
+	11:2		refcount type count_t = 0;
+#endif
+};
+
+// Gunyah extensions to stage 2 page / block upper attrs (software bit usage)
+extend vmsa_stg2_upper_attrs bitfield {
+	// Use one of the software bits to flag the page or block as
+	// unprotected, meaning that it cannot be removed by protected map or
+	// unmap operation. If this flag is clear, a protected map or unmap
+	// operation can remove the page or block, but only if it has been
+	// explicitly unlocked by the owner of the address space. Unlocking a
+	// page will optionally sanitise it and then clear AF in the lower
+	// attrs, so we don't need a second software bit to track that.
+	delete		SW_55;
+	7		unprotected	bool;
+	// Use another software bit to flag the page or block as unsanitised,
+	// meaning that it can be removed by an unmap operation without being
+	// zeroed. This is always set for unprotected pages. For protected
+	// pages, it may be set when the page is unlocked, but must always be
+	// clear if the page is locked. This ensures that it is sanitised if
+	// it is unmapped while still locked.
+	delete		SW_56;
+	8		unsanitised	bool;
+};
+
+define pgtable_stage_type enumeration(noprefix) {
+	PGTABLE_HYP_STAGE_1;
+	PGTABLE_VM_STAGE_2;
+};
+
+define pgtable_entry_types bitfield<8> {
+	auto next_level_table bool;
+	auto page bool;
+	auto block bool;
+	auto invalid bool;
+	auto reserved bool;
+	auto error bool;
+	others unknown = 0;
+};
+
+define pgtable_level enumeration(noprefix) {
+	PGTABLE_LEVEL_0 = 0;
+	PGTABLE_LEVEL_1;
+	PGTABLE_LEVEL_2;
+	PGTABLE_LEVEL_3;
+	PGTABLE_LEVEL_OFFSET;
+};
+
+define PGTABLE_INVALID_LEVEL constant type index_t = -1;
+
+define pgtable_level_info structure {
+	// [msb:lsb], range identifies the index in the address
+	msb type index_t;
+	lsb type index_t;
+	// OutputAddress mask for next page entry, directly & to remove
+	// useless bits
+	table_mask type paddr_t;
+	// OutputAddress mask for block/page entry, directly & to remove
+	// useless bits
+	block_and_page_output_address_mask type paddr_t;
+	is_offset bool;
+	allowed_types bitfield pgtable_entry_types;
+	// the address range size of each entry on this level
+	addr_size size;
+	entry_cnt type count_t;
+	level enumeration pgtable_level;
+	contiguous_entry_cnt type count_t;
+};
+
+// When on a cpu with ARMv8.2-LPA, and using a 52-bit VTCR_EL2.PS setting, the
+// VTTBR_EL2 has a minimum 64 byte alignment requirement 64KB granules with
+// ARMv8.2-LPA. To simplify, we always impose this alignment requirement.
+define VMSA_TABLE_MIN_ALIGN constant size = 64;
+
+define pgtable structure {
+	start_level	uint8;
+	vmid		type vmid_t;
+	granule_shift	type count_t;
+	start_level_size size;
+
+	root_pgtable type paddr_t;
+	// FIXME: QC Gunyah issue #64
+	// root pointer type vmsa_level_table_t;
+	root pointer bitfield vmsa_general_entry(atomic);
+
+	address_bits type count_t;
+
+	// Set if a full stage 1 TLB invalidate is needed during commit. This
+	// is set to true by any operation that removes or changes an existing
+	// stage 2 mapping without flushing stage 1. It is not set by
+	// operations that work directly on stage 1; those always perform
+	// selective TLB invalidates.
+	s1_inval_needed	bool;
+	platform_pgtable bool;
+};
+
+extend pgtable_vm structure {
+	control		structure pgtable(contained);
+	vtcr_el2	bitfield VTCR_EL2;
+	vttbr_el2	bitfield VTTBR_EL2;
+#if defined(ARCH_ARM_FEAT_TLBIOS)
+	dvm_enable	type count_t(atomic);
+#endif
+	lock		structure spinlock;
+};
+
+define pgtable_hyp object {
+#if defined(ARCH_ARM_FEAT_VHE)
+	top_control structure pgtable;
+#endif
+	bottom_control structure pgtable;
+	lock structure spinlock;
+};
+
+define pgtable_modifier_ret enumeration {
+	STOP = 0;
+	ERROR;
+	CONTINUE;
+};
+
+define pgtable_translation_table_walk_event enumeration {
+	MMAP;
+	UNMAP;
+	UNMAP_MATCH;
+	LOOKUP;
+	PREALLOC;
+	MODIFY_PROTECTED;
+	ACCESS_PROTECTED;
+#ifndef NDEBUG
+	DUMP;
+#endif
+#ifdef HOST_TEST
+	EXTERNAL;
+#endif
+};
+
+define pgtable_map_modifier_args structure {
+	orig_virtual_address type vmaddr_t;
+	orig_size size;
+	phys type paddr_t;
+	partition pointer object partition;
+	upper_attrs type vmsa_upper_attrs_t;
+	lower_attrs type vmsa_lower_attrs_t;
+	// It needs to alloc new page table level during mapping, this start
+	// index records the last level whose sub level needs to alloc page
+	// table. Map modifier uses this index to map new physical address with
+	// roll back capability.
+	// With value == -1 means there's no new page table allocated since
+	// level 0 page table is always there.
+	new_page_start_level type index_t;
+	partially_mapped_size size;
+	merge_limit size;
+	error enumeration error;
+	stage enumeration pgtable_stage_type;
+	try_map bool;
+	outer_shareable bool;
+	cont_group uint64;
+	// The following are used only for implicit unmaps of existing pages
+	// in pgtable_modify_mapping(). They are copied into the unmap
+	// modifier args in that function.
+	unprotected bool;
+	sanitise_count size;
+	sanitise_limit size;
+};
+
+define pgtable_lookup_modifier_args structure {
+	phys type paddr_t;
+	size size;
+	// must be a block/page entry
+	entry union vmsa_entry;
+};
+
+// The time to sanitise 8MB of memory should be in the order of 100µs,
+// depending on the target. This is a reasonable first approximation for a
+// preemption point interval.
+define PGTABLE_UNMAP_SANITISE_LIMIT constant size = 8 << 20;
+
+// The time to mark 500 PTEs as unlocked has been measured at around 100µs.
+define PGTABLE_MODIFY_UNLOCK_LIMIT constant size = 500;
+
+define pgtable_unmap_modifier_args structure {
+	orig_virtual_address type vmaddr_t;
+	orig_size size;
+	partition pointer object partition;
+	// original virtual address, unchanged
+	preserved_size size;
+	stack array(maxof(enumeration pgtable_level) + 1) type paddr_t;
+	phys type paddr_t;
+	size size;
+	stage enumeration pgtable_stage_type;
+	outer_shareable bool;
+	error enumeration error;
+	unprotected bool;
+	sanitise_count size;
+	sanitise_limit size;
+};
+
+define pgtable_prealloc_modifier_args structure {
+	partition pointer object partition;
+	// It needs to alloc new page table level during mapping, this start
+	// index records the last level whose sub level needs to alloc page
+	// table. Map modifier uses this index to map new physical address with
+	// roll back capability.
+	// With value == -1 means there's no new page table allocated since
+	// level 0 page table is always there.
+	new_page_start_level type index_t;
+	error enumeration error;
+	stage enumeration pgtable_stage_type;
+};
+
+define pgtable_modify_protected_modifier_args structure {
+	partition pointer object partition;
+	modified_size size;
+	orig_size size;
+	outer_shareable bool;
+	unlock bool;
+	sanitise bool;
+	error enumeration error;
+	unlock_count size;
+};
+
+define pgtable_access_protected_modifier_args structure {
+	error enumeration error;
+};
+
+#if defined(CPU_ERRATUM_44898) && CPU_ERRATUM_44898
+extend global_cpu_options bitfield {
+	auto		cpu_erratum_44898	bool = 0;
+};
+#endif

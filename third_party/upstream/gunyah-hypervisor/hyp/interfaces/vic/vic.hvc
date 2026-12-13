@@ -1,0 +1,52 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+define vic_bind_virq hypercall {
+	call_num 0x26;
+	irq_obj	input type cap_id_t;
+	vic	input type cap_id_t;
+	virq	input type virq_t;
+	index	input type index_t;
+	error	output enumeration error;
+};
+
+define vic_unbind_virq hypercall {
+	call_num 0x27;
+	irq_obj	input type cap_id_t;
+	index	input type index_t;
+	error	output enumeration error;
+};
+
+define vic_configure hypercall {
+	call_num 0x28;
+	vic		input type cap_id_t;
+	max_vcpus	input type count_t;
+	max_virqs	input type count_t;
+	vic_options	input bitfield vic_option_flags;
+	// Virtual LPIs for GICv3/v4. Valid only if max_msis_valid is set in
+	// vic_options; otherwise ignored for backwards compatibility.
+	max_msis	input type count_t;
+	error		output enumeration error;
+};
+
+define vic_attach_vcpu hypercall {
+	call_num 0x29;
+	vic		input type cap_id_t;
+	vcpu		input type cap_id_t;
+	index		input type index_t;
+	res0		input uregister;
+	error		output enumeration error;
+};
+
+define vic_bind_msi_source hypercall {
+	call_num 0x56;
+	vic		input type cap_id_t;
+	// Platform-specific object type. Must have already been activated.
+	//
+	// Some platforms may not implement any MSI sources, or multiple types
+	// of MSI source. For GICv3/v4, this is typically a virtual ITS.
+	msi_source	input type cap_id_t;
+	source_config	input bitfield vic_msi_source_config;
+	error		output enumeration error;
+};

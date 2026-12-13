@@ -1,0 +1,58 @@
+// Copyright © Qualcomm Technologies, Inc. and/or its subsidiaries.
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+interface vdevice
+
+// Simulate a read from or write to a fixed vdevice at the given IPA.
+//
+// Any new handling of this event is deprecated. It should only be handled for
+// backwards compatibility with platform-specific VMs, which formerly assumed
+// certain virtual devices (e.g. the GIC) to be placed at an IPA matching the
+// PA of the underlying physical device.
+handled_event vdevice_access_fixed_addr
+	param ipa:		vmaddr_t
+	param access_size:	size_t
+	param value:		register_t *
+	param is_write:		bool
+	return: vcpu_trap_result_t = VCPU_TRAP_RESULT_UNHANDLED
+
+// Simulate a read from or write to a registered vdevice at the given offset.
+//
+// A vdevice may be registered either for an IPA range with no S2 mapping,
+// or for a physical memory extent that is mapped read-only or no-access in
+// S2. In the former case, the offset is relative to the start of the IPA
+// range; in the latter case, it is relative to the base address of the memory
+// extent object.
+selector_event vdevice_access
+	selector type:		vdevice_type_t
+	param vdevice:		vdevice_t *
+	param offset:		size_t
+	param access_size:	size_t
+	param value:		register_t *
+	param is_write:		bool
+	return: vcpu_trap_result_t = VCPU_TRAP_RESULT_UNHANDLED
+
+// Simulate an MSI write to a registered vdevice at the given offset.
+//
+// This is a special case of vdevice_access, but is triggered and handled
+// separately from vdevice_access for three reasons:
+//
+// 1. It may be invoked by an untrusted VMM from userspace, and therefore must
+// ignore or reject any write that may affect the VM in any way other than
+// asserting an interrupt.
+//
+// 2. It is invoked from a virtual device operation, either internally in the
+// hypervisor or from the VMM via a hypercall, so its result is a regular
+// error value rather than a trap result. It will always either succeed or
+// fault, and cannot fall through to another handler or be retried.
+//
+// 3 Since only MSI accesses need to be handled, it can act as a fast path
+// for MSI delivery.
+selector_event vdevice_trigger_msi
+	selector type:		vdevice_type_t
+	param vdevice:		vdevice_t *
+	param offset:		size_t
+	param value:		uint32_t
+	param device_id:	index_t
+	return: error_t = ERROR_UNIMPLEMENTED
