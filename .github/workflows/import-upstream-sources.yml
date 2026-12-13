@@ -60,6 +60,12 @@ jobs:
                   sparse_path = fields[4] if len(fields) > 4 else ""
                   if not all(c.isalnum() or c in "._-" for c in name):
                       raise SystemExit(f"Invalid repository key at row {line_number}: {name}")
+                  if name in {item["name"] for item in repositories}:
+                      raise SystemExit(f"Duplicate repository key at row {line_number}: {name}")
+                  if not url.startswith(("https://", "ssh://", "git@")):
+                      raise SystemExit(f"Unsupported clone URL at row {line_number}: {url}")
+                  if revision and len(revision) == 40 and any(c not in "0123456789abcdefABCDEF" for c in revision):
+                      raise SystemExit(f"Invalid commit SHA at row {line_number}: {revision}")
                   if sparse_path and (sparse_path.startswith("/") or ".." in sparse_path.split("/")):
                       raise SystemExit(f"Invalid sparse path at row {line_number}: {sparse_path}")
                   repositories.append({"name": name, "url": url, "description": description, "revision": revision, "sparse_path": sparse_path})
@@ -156,8 +162,14 @@ jobs:
           if [[ -n "$revision" ]]; then
             git -C "$src" checkout --detach "$revision"
           else
-            default_ref="$(git -C "$src" symbolic-ref --short refs/remotes/origin/HEAD)"
-            git -C "$src" checkout --detach "$default_ref"
+            # Resolve the advertised default branch explicitly; origin/HEAD
+            # is not consistently populated by every Git server.
+            default_branch="$(git ls-remote --symref "$url" HEAD | awk '$1 == "ref:" && $3 == "HEAD" { sub("refs/heads/", "", $2); print $2; exit }')"
+            [[ -n "$default_branch" ]] || {
+              echo "::error::Could not resolve upstream default branch for $name; pin a revision in the manifest."
+              exit 1
+            }
+            git -C "$src" checkout --detach "refs/remotes/origin/$default_branch"
           fi
           git -C "$src" submodule sync --recursive
           git -C "$src" submodule update --init --recursive --jobs 2
@@ -184,6 +196,8 @@ jobs:
           - Description: $description
           - Import method: full Git clone with recursive submodule checkout and Git LFS materialization
           - Storage: actual source files are materialized in this repository; Git metadata is not copied.
+          - Revision policy: manifest-pinned revision when specified; otherwise the upstream default branch resolved at import time.
+          - License policy: preserve upstream LICENSE/COPYING/NOTICE files verbatim; licensing is not inferred by this workflow.
           - Refresh: run the Download and import upstream source trees workflow.
           EOF
 
