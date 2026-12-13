@@ -51,14 +51,18 @@ jobs:
                   line = line.rstrip("\n")
                   if not line or line.startswith("#"):
                       continue
-                  fields = line.split("\t", 2)
+                  fields = line.split("\t", 4)
                   if len(fields) < 2 or not fields[0] or not fields[1]:
                       raise SystemExit(f"Invalid manifest row {line_number}: {line!r}")
                   name, url = fields[0], fields[1]
                   description = fields[2] if len(fields) > 2 else ""
+                  revision = fields[3] if len(fields) > 3 else ""
+                  sparse_path = fields[4] if len(fields) > 4 else ""
                   if not all(c.isalnum() or c in "._-" for c in name):
                       raise SystemExit(f"Invalid repository key at row {line_number}: {name}")
-                  repositories.append({"name": name, "url": url, "description": description})
+                  if sparse_path and (sparse_path.startswith("/") or ".." in sparse_path.split("/")):
+                      raise SystemExit(f"Invalid sparse path at row {line_number}: {sparse_path}")
+                  repositories.append({"name": name, "url": url, "description": description, "revision": revision, "sparse_path": sparse_path})
 
           if not repositories:
               raise SystemExit("Manifest contains no repositories")
@@ -83,6 +87,8 @@ jobs:
       REPOSITORY_NAME: ${{ matrix.repository.name }}
       REPOSITORY_URL: ${{ matrix.repository.url }}
       REPOSITORY_DESCRIPTION: ${{ matrix.repository.description }}
+      REPOSITORY_REF: ${{ matrix.repository.revision }}
+      REPOSITORY_SPARSE_PATH: ${{ matrix.repository.sparse_path }}
     steps:
       - name: Checkout only this repository's destination
         uses: actions/checkout@v4
@@ -112,6 +118,8 @@ jobs:
           name="$REPOSITORY_NAME"
           url="$REPOSITORY_URL"
           description="$REPOSITORY_DESCRIPTION"
+          revision="$REPOSITORY_REF"
+          sparse_path="$REPOSITORY_SPARSE_PATH"
           root="third_party/upstream"
           dst="$root/$name"
           work="$RUNNER_TEMP/upstream-clone-$name"
@@ -140,9 +148,19 @@ jobs:
 
           # Each matrix job clones exactly one upstream repository.
           # Keep submodule concurrency modest to avoid disk and network spikes.
-          git clone --recurse-submodules --jobs 2 -- "$url" "$src"
+          git clone --filter=blob:none --no-checkout -- "$url" "$src"
+          if [[ -n "$sparse_path" ]]; then
+            git -C "$src" sparse-checkout init --cone
+            git -C "$src" sparse-checkout set -- "$sparse_path"
+          fi
+          if [[ -n "$revision" ]]; then
+            git -C "$src" checkout --detach "$revision"
+          else
+            default_ref="$(git -C "$src" symbolic-ref --short refs/remotes/origin/HEAD)"
+            git -C "$src" checkout --detach "$default_ref"
+          fi
           git -C "$src" submodule sync --recursive
-          git -C "$src" submodule update --init --recursive
+          git -C "$src" submodule update --init --recursive --jobs 2
 
           # LFS failures are fatal: the imported tree must contain real source objects,
           # not unresolved LFS pointer files.
