@@ -699,3 +699,8 @@ CI 最少包括：
 11. 完成 VM 管理、设置、诊断、快照、稳定性和发布。
 
 **当前开发优先级：Phase 0 → Phase 1 → Phase 2 → Phase 3。** 在 ROM pipeline 和 Guest Kernel/Runtime 尚未具备可验证产物前，不应把主要开发资源转向大量 UI 装饰或高级 GPU 功能。
+
+
+## ROM/Guest 全分区处理规格
+
+详细实现要求见 [`docs/architecture/rom-partition-virtualization-handbook.md`](../architecture/rom-partition-virtualization-handbook.md)，涵盖 ROM 容器、所有主要 Android 分区、文件系统、Boot Image、GKI、DTB/DTBO、AVB、VINTF/HAL、Guest 虚拟硬件、CoW、版本差异和验收门槛。该手册是 ROM pipeline 与 Guest Boot 阶段的实施细化规格。
