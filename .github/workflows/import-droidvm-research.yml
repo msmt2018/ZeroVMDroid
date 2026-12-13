@@ -1,0 +1,108 @@
+name: Import DroidVM research source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-droidvm-research.yml'
+      - 'sources/research-repositories.tsv'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-droidvm-research
+  cancel-in-progress: false
+
+jobs:
+  import:
+    name: Clone DroidVM and recursive submodules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout destination repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Install Git LFS and rsync
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-lfs rsync
+          git lfs install
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+users.noreply.github.com"
+
+      - name: Clone pinned DroidVM source and all submodules
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          key="DroidVM-master"
+          url="https://github.com/Droid-VM/DroidVM.git"
+          revision="5412389651e3077bbac2614c1f8ab269d2d97c4a"
+          work="$RUNNER_TEMP/droidvm-research"
+          src="$work/source"
+          dst="third_party/upstream/$key"
+          cleanup() {
+            status=$?
+            rm -rf "$work"
+            exit "$status"
+          }
+          trap cleanup EXIT
+
+          mkdir -p "$work" third_party/upstream
+          rm -rf "$src" "$dst"
+          git clone --filter=blob:none --no-checkout -- "$url" "$src"
+          git -C "$src" checkout --detach "$revision"
+          git -C "$src" submodule sync --recursive
+          git -C "$src" submodule update --init --recursive --jobs 2
+          git -C "$src" lfs pull
+          git -C "$src" submodule foreach --recursive 'git lfs pull'
+
+          test "$(git -C "$src" rev-parse HEAD)" = "$revision"
+          test "$(git -C "$src" rev-parse --is-shallow-repository)" = "false"
+
+          mkdir -p "$dst"
+          rsync -a --delete --exclude='.git' "$src/" "$dst/"
+          {
+            echo "# DroidVM recursive submodule revisions"
+            echo
+            echo "Parent: $revision"
+            echo
+            echo '---'
+            git -C "$src" submodule status --recursive
+          } > "$dst/UPSTREAM_SUBMODULES.txt"
+
+          cat > "$dst/UPSTREAM.md" <<EOF
+          # DroidVM upstream source snapshot
+
+          - Repository: $url
+          - Imported commit: $revision
+          - Pinned branch at import: master
+          - Import method: full clone, recursive submodules, Git LFS materialization
+          - Submodule revisions: UPSTREAM_SUBMODULES.txt
+          - License: see original LICENSE.txt and component-level notices
+          - Purpose: ZeroDroid architecture and implementation research only
+          - Policy: QEMU is not a ZeroDroid production runtime dependency
+          EOF
+
+          test -s "$dst/README.md"
+          test -s "$dst/LICENSE.txt"
+          test -s "$dst/UPSTREAM_SUBMODULES.txt"
+          if grep -RIl --exclude-dir=.git '^version https://git-lfs.github.com/spec/v1$' "$dst"; then
+            echo "::error::Unmaterialized Git LFS pointer detected"
+            exit 1
+          fi
+          git add -A -- "$dst"
+          git commit -m "vendor: import pinned DroidVM research source"
+          git push origin HEAD:main
+
+      - name: Verify imported source snapshot
+        run: |
+          test -s third_party/upstream/DroidVM-master/UPSTREAM.md
+          test -s third_party/upstream/DroidVM-master/UPSTREAM_SUBMODULES.txt
+          test -s third_party/upstream/DroidVM-master/LICENSE.txt
+          find third_party/upstream/DroidVM-master -type f | wc -l
