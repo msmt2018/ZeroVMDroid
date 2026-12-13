@@ -1,0 +1,13 @@
+#!/bin/bash
+
+# © 2022 Qualcomm Innovation Center, Inc. All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+
+# This file is sourced and run from within docker shell environment
+# Can be used for any local or user customization of the environment
+
+# Host folder mount point in docker env
+HOST_SHARED_DIR=~/share/docker-share
+
