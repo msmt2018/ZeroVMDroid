@@ -9,13 +9,15 @@
 - [DroidVM 上游源码研究与边界说明](docs/research/DROIDVM_RESEARCH_NOTES.md)
 - [多 Hypervisor 后端架构与 ARM64 设备能力模型（KVM / Gunyah / GZVM / AVF）](docs/architecture/multi-hypervisor-backend-architecture.md)
 - [上游源码清单、许可证与克隆导入说明](docs/development/UPSTREAM_SOURCE_ADDITIONS.md)
+- [双内核、Hypervisor 隔离源码与 Kleaf 构建计划](docs/architecture/dual-kernel-hypervisor-isolation-build-plan.md)
+- [Hypervisor / Stage-2 / VGIC / IOMMU / SMMU 源码地图](virtualization/README.md)
 
 
 **面向 Android 手机端的免 Root Android 虚拟化与兼容运行时**
 
-> 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / AVF / crosvm，在设备支持时启用）。
+> 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / Gunyah / GZVM / AVF，在设备支持时启用）。
 
-ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。除设备已开放的原生虚拟化能力外，项目研究两种互补的免 Root 技术路线：路线一“用户态 Binder + 容器隔离”同时包含共享宿主内核容器与内置独立 Guest Kernel Runtime 两种执行形态；路线二是 QEMU TCG + 独立 Guest Kernel 的纯用户态系统模拟。独立 Guest Kernel 无论是否使用 QEMU，都必须具备真实 CPU 执行、Guest 内存、异常/中断和虚拟设备能力。两条路线的系统完整度、性能和隔离边界不同，不能混称为同一种虚拟机。项目不把利用系统漏洞提权或 Hook 宿主系统并绕过安全边界作为成立前提。
+ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。除设备已开放的原生虚拟化能力外，项目研究两种互补的免 Root 技术路线：路线一“用户态 Binder + 容器隔离”同时包含共享宿主内核容器与内置独立 Guest Kernel Runtime 两种执行形态；路线二不采用 QEMU/AEmulator；若研究纯用户态系统模拟，必须作为独立实验引擎实现 CPU 执行、Guest 内存、异常/中断和虚拟设备，且不得冒充 Hypervisor 级隔离。独立 Guest Kernel 无论是否使用 QEMU，都必须具备真实 CPU 执行、Guest 内存、异常/中断和虚拟设备能力。两条路线的系统完整度、性能和隔离边界不同，不能混称为同一种虚拟机。项目不把利用系统漏洞提权或 Hook 宿主系统并绕过安全边界作为成立前提。
 
 **本项目需要识别 GSI 内置的 AVF 用户空间栈，但不能把它与可独立工作的 Hypervisor 混为一谈。** 某些 Android 13+ AOSP 产品配置可以把 `com.android.virt` APEX、`virtualizationservice`、`crosvm`、`vm` 工具和 Microdroid 工件编入系统镜像；GSI 是否实际包含、启用并能运行这些组件，必须检查镜像内容与产品配置，不能只按 Android 版本推断。pKVM 则由匹配的 GKI/内核构建并在设备启动链的 EL2 阶段初始化；`pvmfw`、Bootloader 信任链、固件、CPU 虚拟化扩展和设备策略也参与其中。因此，system.img 中存在 AVF 用户空间组件，不代表它单独携带可在任意宿主上工作的 pKVM，也不代表 L1 Guest 自动拥有创建 L2 VM 的能力。
 
@@ -49,7 +51,7 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 4. **Guest 系统隔离**：将 Guest 文件系统、属性、进程视图、服务端点、网络配置和生命周期与宿主应用状态分开管理。
 5. **混合兼容**：对同架构代码优先原生执行；仅对不兼容 ABI、指令或系统接口采用翻译/代理。
 6. **可诊断**：每个 ROM 导入和启动阶段输出结构化能力报告、失败原因、资源占用和日志。
-7. **双路线免 Root 技术架构**：路线一为用户态 Binder + 容器隔离，包含 A1 共享宿主内核容器和 A2 内置独立 Guest Kernel Runtime；路线二为 QEMU TCG + 独立 Guest Kernel。A2 可接入 AVF/KVM 或非 QEMU 软件执行引擎；若没有硬件虚拟化，必须自行提供 CPU 模拟/DBT 与 SoftMMU，不能只靠 Binder 仿真启动内核。
+7. **双路线免 Root 技术架构**：路线一为用户态 Binder + 容器隔离，包含 A1 共享宿主内核容器和 A2 内置独立 Guest Kernel Runtime；路线二为自主软件执行实验引擎 + 独立 Guest Kernel，不复用 QEMU/AEmulator。若没有硬件虚拟化，必须自行提供 CPU 模拟/DBT 与 SoftMMU，不能只靠 Binder 仿真启动内核。
 
 ### 1.2 非目标与不可承诺事项
 
@@ -71,8 +73,8 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 | GKI | Android 内核分发架构 | 通用内核核心与模块接口体系 | 是一种内核构建/分发形态，不是 Hypervisor |
 | KVM | Host 内核虚拟化接口 | 在 CPU/平台支持时提供硬件辅助虚拟化 | 不是 Android GSI 的组成部分 |
 | pKVM | EL2 Hypervisor 能力 | 为受保护虚拟机提供更强隔离 | 不是普通应用可自行创建的用户态组件 |
-| AVF | Android 虚拟化框架 | `com.android.virt` APEX、VirtualizationService、API、crosvm、vm 工具及 Microdroid 支持组件 | 可作为系统镜像的一部分交付；是否存在/启用须检查产品构建 |
-| VMM（例如 crosvm） | Host 用户空间 | 创建 vCPU、分配内存、提供虚拟设备后端 | 否 |
+| AVF | Android 虚拟化框架 | `com.android.virt` APEX、VirtualizationService、API、vm 工具及平台组件及 Microdroid 支持组件 | 可作为系统镜像的一部分交付；是否存在/启用须检查产品构建 |
+| VMM（ZeroDroid Native VMM；AVF/crosvm 仅作为平台参考，不作为本项目生产运行时依赖） | Host 用户空间 | 创建 vCPU、分配内存、提供虚拟设备后端 | 否 |
 | User-space Container | Host 用户空间 | 复用宿主内核运行隔离/适配后的 Guest 用户态组件 | 否 |
 | Library Shimming | 进程 ABI 边界 | 为 Guest 进程提供兼容库、符号映射和调用代理 | 否 |
 
