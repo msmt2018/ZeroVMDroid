@@ -382,3 +382,90 @@ README 明确写明：真实 SELinux 在内核中；该项目将策略决策放�
 - [ ] 继续审计 Camera HAL 3 host passthrough、GNSS、Radio、Power、Keymaster、NPU、Light、Sound Trigger、HWC、Vulkan/GL tests 和其余未完成 native 目录。
 - [ ] 对 296 个 vendored 文件追溯上游项目、版本、许可证、patch 和是否真正参与生产链接。
 
+
+
+---
+
+## 9. 第三阶段：固件解包 / 压缩解码核心（native/archive）
+
+本阶段逐项阅读了：
+
+- `native/archive/README.md`
+- `native/archive/build.sh`
+- `native/archive/sources.sh`
+- `native/archive/include/aemuarc.h`
+- `native/archive/src/arc_internal.h`
+- `native/archive/src/arc_codec.c`
+- `native/archive/src/arc_7z.c`
+- `native/archive/src/arc_rar.c`
+- `native/archive/src/arc_jni.c`
+- `native/archive/src/c_lz4l.c`
+- `native/archive/src/c_lzma.c`
+- `native/archive/src/c_zlib.c`
+- `native/archive/tests/run.sh`
+- `native/archive/tests/run_rar_tests.py`
+
+### 9.1 这是一个项目自有的多格式 C 解码 API + 多个上游解码库
+
+`libaemuarc.so` 取代 importer 中分散的 Java 解码库，向 Java 暴露统一 JNI API。它不是从单一上游 fork 出来的整体压缩库，而是：
+
+- 项目自有的统一 API / stream decoder contract / 7z reader / RAR reader / JNI glue；
+- 复用多个第三方上游解码实现；
+- 对不同固件镜像/ramdisk 常见格式增加流式、拼接成员、padding 和兼容性处理。
+
+README 声明的 vendored 版本：
+
+| 第三方目录 | 上游库 | 声明版本 | 在构建中的用途 |
+|---|---|---:|---|
+| `third_party/zlib` | zlib | 1.3.1 | gzip / zlib / raw deflate |
+| `third_party/bzip2` | bzip2 | 1.0.8 | bzip2 |
+| `third_party/lz4` | LZ4 | 1.10.0 | LZ4 frame / block |
+| `third_party/zstd` | Zstandard | 1.5.7 | Zstd decode |
+| `third_party/brotli` | Brotli | 1.1.0 | Brotli decode |
+| `third_party/lzma-sdk` | 7-Zip LZMA SDK | 25.01 | XZ / LZMA / 7z coder、PPMd、BCJ/BCJ2 等 |
+
+README 称这些 vendor 源码为 unmodified upstream sources，并标明每个目录有许可证文件；但这仍需对每个 vendor 目录的源码与官方 tag/commit 做 hash/diff 核对，才能形成“未修改”的独立证据。当前只能把它记录为项目声明的版本与来源。
+
+### 9.2 项目自有核心实现
+
+| 文件 | 实现与边界 |
+|---|---|
+| `aemuarc.h` | 定义 codec enum、统一 status enum、push decoder API、7z/RAR seekable source API；把压缩输入流和容器文件读取接口统一成稳定 C ABI。 |
+| `arc_codec.c` | codec factory 与统一 step contract；每种压缩格式由 `arc_ops` backend 实现。 |
+| `arc_internal.h` | 内部 backend vtable，定义 create/step/destroy；把不同第三方 decoder 包装为统一流式模型。 |
+| `c_lz4l.c` | 自有 LZ4 legacy `lz4 -l` decoder，面向旧 Linux initramfs/Android ramdisk；支持独立块、拼接流、skippable frames 和末尾零 padding，单块解码上限 8 MiB，截断输入返回明确错误。 |
+| `arc_7z.c` | 使用 7-Zip SDK 解析容器元数据，但自有 folder planner / stream decoder 将可支持的 7z folder 以流方式解码；支持 Copy/LZMA/LZMA2/PPMd/BZip2/Deflate、BCJ/ARM/ARM64/ARMT/PPC/SPARC/IA64/RISC-V/Delta 及 BCJ2。不可流式处理的 folder 受 `mem_cap` 限制，超过上限返回 unsupported，交给 Java fallback。 |
+| `arc_rar.c` | 项目自有 RAR 3/4/5/7 parser/decoder，文件头明确声明按公开格式说明编写，不使用 unrar 源码。包含 Huffman、LZ、PPMd、RAR filters、RAR3 标准 VM filter recognition、solid chain 解码和 CRC32 校验。 |
+| `arc_jni.c` | 注册 JNI natives，暴露 push decoder、7z/RAR FileChannel read-at 等接口；把 native 错误转换为 IOException / UnsupportedOperationException / OutOfMemoryError。 |
+
+**RAR 的支持范围不是“所有 RAR 都支持”：**
+
+- 支持 RAR 3.x/4.x unpack versions 29/36、RAR 5.x/7.x、stored entries、SFX stubs、solid archive。
+- 不支持 RAR 1.x/2.x 压缩、加密数据/加密头、多卷、未知大小条目、非标准自定义 RAR3 VM 程序。
+- BLAKE2sp hash 不验证，主要校验 CRC32。
+- README 明确指出 E8/Itanium/RGB/Audio 等部分 filter 没有 fixture；实现错误时依赖 CRC 检测并让 Java junrar fallback 接管。
+
+### 9.3 测试质量与尚未覆盖的风险
+
+- `tests/run.sh` 构建 plain 与 AddressSanitizer 两种版本。
+- `run_tests.py` 与 xz/gzip/bzip2/python lz4/zstandard/brotli/7-Zip 参考工具比较；测试小到 1 byte 的输入/输出 chunk、拼接流、padding、truncation、corruption、7z solid/non-solid、BCJ2、Unicode 名称、正序/逆序/跳读和损坏归档。
+- `run_rar_tests.py` 对 42 个 RAR fixtures 采用整块、1-byte、逆序、跳过奇数条目四种读取模式；另有固定 seed 的 300 轮损坏输入 fuzz，ASan/UBSan 环境下检查 crash/hang。
+- 这比仅有 happy-path 单元测试可靠，但还不是长期 coverage-guided fuzzing；也不能替代对恶意超大 header、整数边界、压缩比炸弹、嵌套容器、CPU 消耗、文件名路径穿越、重复条目和解包目标目录的上层安全检查。
+- `arc_jni.c` 的 `n_dec_step` 直接以 Java 传入的 `in_off/in_len/out_off/out_cap` 做 native pointer arithmetic 和访问；该 native 入口片段没有先对照 `GetArrayLength` 验证范围。应继续核对 Java wrapper 是否在每条调用路径上严格验证这些参数，并对 native 层补防御性检查，避免仅依赖 Java 调用约束。
+- `arc7z_open` / `arcrar_open` 接收 `mem_cap`，对不能流式解码的 folder、RAR dictionary/window 进行资源限制；但最终允许的 cap、来自 Java 哪个配置、是否能被输入文件控制，需要继续沿调用链核对。
+- archive build 通过 `sources.sh` 显式选择 vendor 源文件，并为 Android 用 zig/musl headers + 临时 stand-in libc 链接，运行时由 bionic 提供真实 libc imports。需要对最终 so 的 DT_NEEDED / undefined symbol 与构建日志核验，确保 stand-in libc 不被错误打包。
+
+### 9.4 ZeroDroid 的可借鉴性
+
+可借鉴：统一 C ABI、push decoder contract、seekable source callback、流式 7z solid 解码、显式 memory cap、格式能力声明、参考工具 differential testing、损坏输入 ASan fuzz。
+
+不可直接照搬：其 RAR/7z 解码器和 Android JNI glue 与 ZeroDroid 的 Guest VM、hypervisor、kernel 或 HAL 没有关系；只属于 ROM/GSI/firmware importer 的工具链。引入 vendor 源码时必须保留其原许可证、版本与 NOTICE，并单独处理 GPL/AGPL 项目整体许可证兼容性。
+
+## 10. 剩余研究优先级（再次更新）
+
+1. `native/aemu_selinux/third_party/libsepol`：目前发现体量大、包含 `services.c.orig` 和本地 patch，需要锁定上游 libsepol 版本、检查 diff、许可证和修改是否影响 policydb / AVC 语义。
+2. `native/tund`：网络栈 / TUN 用户态引擎，需判断其是否真正转发、封装哪些协议，依赖的 TCP/IP 实现和性能边界。
+3. `native/gnsshal`、`radiohal`、`powerhal`、`keymaserhost`、`npuhal`、`lightshal`、`soundtrigger3-stub`：按 Android AIDL/HIDL 版本和 AOSP 接口逐项核验。
+4. `native/camerahal-legacy`、`camerahal-n64`、`composer32`、`hwcomposer`、`hwchal`、`halhost`：与 AOSP HAL ABI、真实 Guest linker/loader 和 buffer/fence 生命周期逐项比对。
+5. `native/apwrap`、`hostjni`、`hidlcompat`、`tscompat`、`xattrshim`、`guestshim` 剩余头文件：建立调用者、动态链接符号、运行时加载位置和 build target 的逐文件映射。
+6. 对所有已审计模块继续完成上游 exact commit / license / diff 对照；当前报告的模块级源代码阅读不等于完整供应链审计。
