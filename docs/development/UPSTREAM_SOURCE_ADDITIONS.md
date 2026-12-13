@@ -117,3 +117,35 @@ as separate records. Do not apply a blanket Apache-2.0 label to the entire image
 源码导入配置位于 sources/research-repositories.tsv，自动导入工作流为 .github/workflows/import-droidvm-research.yml，目标快照目录为 third_party/upstream/DroidVM-master/。导入 revision 固定为 5412389651e3077bbac2614c1f8ab269d2d97c4a。完整研究边界见 docs/research/DROIDVM_RESEARCH_NOTES.md。
 
 注意：上游 README 声明 GPL-3.0；子模块和预编译组件必须分别审计许可证。DroidVM 的 QEMU 集成仅作为参考，不进入 ZeroDroid 生产执行核心。Gunyah、GenieZone、KVM 也不能仅凭设备节点存在就标记为可用，必须验证创建 VM、内存/IRQ/vCPU 操作和 Guest 启动。
+
+
+## Qualcomm Gunyah source set
+
+The following official repositories are registered as separate source snapshots. Their revisions are pinned in `sources/upstream-repositories.tsv` so a workflow run is reproducible:
+
+| Manifest key | Upstream | Role | License baseline |
+|---|---|---|---|
+| `gunyah-hypervisor` | [quic/gunyah-hypervisor](https://github.com/quic/gunyah-hypervisor) | Type-1 Hypervisor core and hypercall interface research | BSD-3-Clause |
+| `gunyah-resource-manager` | [quic/gunyah-resource-manager](https://github.com/quic/gunyah-resource-manager) | Root VM resource manager, VM lifecycle, memory partitioning and inter-VM communication | BSD-3-Clause |
+| `gunyah-c-runtime` | [quic/gunyah-c-runtime](https://github.com/quic/gunyah-c-runtime) | Minimal runtime used by the Gunyah Resource Manager | Verify repository LICENSE at pinned revision; preserve verbatim |
+| `gunyah-support-scripts` | [quic/gunyah-support-scripts](https://github.com/quic/gunyah-support-scripts) | Setup/build scripts and integration notes | BSD-3-Clause |
+
+These repositories are source research inputs, not a ready-to-use Android phone backend. The upstream build documentation may mention QEMU as a development/FVP test target; that does not authorize importing or linking QEMU into ZeroDroid. ZeroDroid's production VMM remains independent of QEMU/AEmulator.
+
+## MediaTek GenieZone (GZVM) source location
+
+GZVM is deliberately **not** added as a second full kernel clone. The existing `android-common-kernel` entry already imports Android Common Kernel, where the driver and documentation live:
+
+- `drivers/virt/geniezone/` — Host kernel driver implementation;
+- `Documentation/virt/geniezone/` — driver and hypervisor documentation;
+- `include/uapi/linux/` — UAPI declarations, where present in the selected kernel revision.
+
+The driver is MediaTek ARM64-specific. A source tree containing GZVM code does not prove that a particular phone ships the matching firmware, enabled kernel config, accessible device node or usable permissions. Implement a dedicated `GzvmBackend`; never reinterpret GZVM ioctls as KVM ioctls.
+
+## Import workflow guardrails
+
+- The source manifest is `sources/upstream-repositories.tsv`; the active importer is `.github/workflows/import-upstream-sources.yml`.
+- Optional manifest field 4 pins an exact tag/ref/commit. For reproducible production integration, use a full commit SHA and record the corresponding upstream license state.
+- The importer materializes source trees at `third_party/upstream/<manifest-key>/`, writes `UPSTREAM.md`, retains upstream license files and cleans temporary clones. A directory name alone is not proof of a successful import; check the workflow run and imported commit metadata.
+- Gunyah sources are kept separate because the Hypervisor, Resource Manager, and C Runtime have separate build roles and license files.
+- Native GLES/Vulkan vendor drivers are not added as clone targets: they are device-provided runtime components, not a single redistributable upstream source tree. The app must discover and use supported host APIs at runtime.
