@@ -1060,3 +1060,82 @@ native/guest64/build.sh 逐 tag 进入对应目录，使用 NDK clang 静态构�
 - [ ] 对 Revue stubs 列出每个导出符号、调用方、返回语义和是否会导致后续服务错误地认为硬件存在。
 - [ ] 对 hostjni 禁用 fdsan 的改动提出替代方案并测试 fd ownership；检查 Android 10–17 bionic fdsan API 行为。
 - [ ] 对所有小型 shims 建立 build-target → ELF → install path → process LD_PRELOAD / DT_NEEDED 的端到端映射。
+
+
+---
+
+## 20. 第九阶段：x86-64 Guest HALs / Keymaster remote endpoint / additional sensor compatibility
+
+### 20.1 x86-64 audio service
+
+已阅读 native/x86_64/audio/service.cpp、hidlgen_logstub.cpp。
+
+- service.cpp 是 AOSP android.hardware.audio@2.0-service 的精简 service main：注册 IDevicesFactory 2.0 与 IEffectsFactory 2.0 passthrough service。
+- 注释说明它服务于 x86-64 engine；Android 10/11 libaudiohal 在尝试 6.0/5.0/4.0 后会找到 2.0。
+- 它是 service main glue，不是 audio HAL implementation；实际实现由 engine assets 中的 impl libraries 提供。
+- hidlgen_logstub.cpp 把 Android logging API 写到 stderr，aborter 仍会 abort；属于缺少 liblog exports 时的兼容 stub，日志优先级/缓冲语义与真实 liblog 不完全相同。
+
+### 20.2 x86-64 Composer passthrough
+
+已阅读 native/x86_64/composer/composer_impl.cpp。
+
+- 对应 AOSP hardware/interfaces/graphics/composer/2.1/default/passthrough.cpp / HwcLoader::load()，但删去 HWC2On1Adapter / HWC2OnFbAdapter。
+- 原因是 x86-64 engine 自己的 native/hwcomposer 已经是 HWC2 device，不需要再把 HWC1/gralloc 包成 HWC2。
+- 仍使用 AOSP HIDL IComposer/HwcHal passthrough machinery；需要固定 AOSP android-10/11 branch 的准确源码 revision 和依赖头文件。
+- 它是 AOSP passthrough loader 的裁剪版本，不是自写 HWC2 device，也不是 GPU driver。
+
+### 20.3 x86-64 Health HAL：host battery sysfs adapter
+
+已阅读 native/x86_64/health/service.cpp、sysfs.h。
+
+- 面向没有 /vendor Health HAL 的 system-only x86-64 Guest（README 以 Android 11 SDK image 为例）。
+- 服务注册 IHealth/default，读取 HostBatteryBridge 持续更新的 /sys/class/power_supply 节点。
+- 模仿 AOSP health@2.0 default Health.cpp 的 registerCallback 初始状态推送、update callback、缺失节点返回 NOT_SUPPORTED 和每 10 秒轮询。
+- 不是 Guest 独立电池/充电控制器；是 Host battery state 的 HIDL service projection。
+- sysfs.h 将文件读取与 HIDL 分离，可在 host smoke test 独立测试；仍需核对 sysfs values 的单位、health@2.0 enum 和 Android BatteryService 状态机。
+
+### 20.4 x86-64 Keymaster remote answerer：使用软件 Keymaster 实现，却可配置报告 TEE level
+
+已阅读 native/x86_64/keymaster/aemu-keymaster-answerer.cpp。
+
+- Guest 的 android.hardware.keymaster@4.1-service.remote 是 client：通过 vsock CID_HOST:2 / port 或 /dev/hvc1 tty 连接 Guest 外部 Keymaster service。
+- 它使用 Cuttlefish kiwi firmware 的 12-byte little-endian KeymasterChannel frame（cmd/is_response/payload_size），不是 stock Cuttlefish 8-byte bitfield frame。
+- AEmulator answerer 作为另一端，通过 Unix socket/PTY 接收请求，并调用 Guest firmware 自带的 AOSP software Keymaster implementation：AndroidKeymaster + PureSoftKeymasterContext；依赖 libkeymaster_portable / libkeymaster_messages / libpuresoftkeymasterdevice。
+- 它没有自己的 TPM/TEE，也没有真实 secure hardware。默认 level 参数为 tee，源码说明这是“HAL 前端报告的 security level”；可以选择 software。
+- **安全语义必须明确：** 如果默认以 TEE security level 对 Guest framework/应用报告，但实际由 PureSoftKeymasterContext 软件 master key 包装 key blobs，这会把软件安全等级伪装成 TEE 语义。即便仅用于 emulator，也应默认报告 SOFTWARE，只有显式、清晰标记的兼容测试模式才允许覆盖。
+- 固定 software master key 让 key blobs 跨重启继续有效；这不是硬件密钥保护，不能把它描述成安全存储或 StrongBox。
+- 需要核对 AOSP system/keymaster source revision、Cuttlefish firmware client protocol commit、Keymaster 4.0/4.1 command table、payload bounds 和 response validation。
+
+### 20.5 x86-64 sensors_none
+
+已阅读 native/x86_64/sensors_none.c。
+
+- 旧 Android passthrough sensors service 要求 hw_get_module("sensors") 成功，随后才注册 ISensors/default。
+- 该 module 返回零个 sensors，poll() 阻塞，避免服务因缺 module 重启或 poll loop 空转。
+- 这是“无传感器”的空 HAL，不是模拟加速度计或 Host sensor bridge。
+
+### 20.6 x86-64 custom Bionic CRT and minimal AOSP headers
+
+已阅读 native/x86_64/gralloc2/crt_begin.c、crt_end.c、dso_handle.c、hidlgen_logstub.cpp、inc/hardware/hardware.h、inc/hardware/hwcomposer2.h、inc/cutils/native_handle.h。
+
+- crt_begin.c/crt_end.c/dso_handle.c 提供 Zig 构建动态 executable/shared object 所需的 Bionic _start / __libc_init / constructor arrays / __dso_handle；其结构参考 AOSP bionic crtbegin/crtend，不是完整 CRT。
+- inc/hardware/hardware.h、hwcomposer2.h、native_handle.h 是为 HWC/Gralloc build 取出的最小 ABI declarations，文件注释明确是 AOSP header 的 minimal stand-in。
+- hwcomposer2.h 以 Android 12 HWC2.4 descriptor values 为基准，并说明部分 descriptor 对照 Guest log / HIDL composer@2.4；必须按实际 Guest target API level 固定 header revision。
+- hidlgen_logstub.cpp 为 HIDL generated code 缺少 Android log symbols 提供 stderr-backed stubs；不是 liblog 替代品。
+
+### 20.7 native/sensorshal 与 native/sensorhal 是两套不同实现
+
+已额外阅读 native/sensorshal/sensors_hal.c：
+
+- sensorshal 是 Android 2.3–7.x 的 legacy sensors module，主要只提供一个 Host accelerometer，通过 /dev/aemu_sensors FIFO 传递固定 16-byte records。
+- 按 ro.build.version.sdk 选择 device API 0.1 / 1.1 / 1.3；支持 Xiaomi/Miui batch/flush layout 特例。
+- native/sensorhal 则是 2026-10 新写的 Sunset host motion HAL，legacy poll-device ABI 0.1，支持 host accelerometer/magnetometer/gyroscope、natural-device axes、monotonic timestamps、50 Hz cap、offscreen pause 和手动 rotation synthetic accelerometer。
+- 两者不能当作同一文件的重复副本：它们的传感器数量、transport、API layout 和产品设置行为不同。需要在 engine tree fixer 中核实每个 Guest tag 最终安装哪一个 binary，避免两套 HAL 同时争抢 /dev/aemu_sensors。
+
+## 21. 下一阶段剩余工作
+
+- [ ] 为 x86-64 Keymaster answerer 增加强制 SOFTWARE level 默认值，并验证 framework / KeyMint 兼容性；对所有命令 payload 长度、序列化对象、错误 response 做 fuzz。
+- [ ] 对 Health HAL 的 sysfs path / units / status / capacity / current / voltage / temperature 做端到端校验。
+- [ ] 对 x86-64 composer/audio service main 锁定 AOSP branch/commit 和 HIDL version/hash。
+- [ ] 对 minimal Bionic CRT 与 AOSP crtbegin/crtend 对照，验证 .preinit_array/.init_array/.fini_array 和 C++ static destructor 顺序。
+- [ ] 对 x86-64 sensors_none 与 sensorhal/sensorshal 的 TreeFixer selection 做 ROM matrix 测试。
