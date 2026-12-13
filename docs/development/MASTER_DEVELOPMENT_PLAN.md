@@ -704,3 +704,10 @@ CI 最少包括：
 ## ROM/Guest 全分区处理规格
 
 详细实现要求见 [`docs/architecture/rom-partition-virtualization-handbook.md`](../architecture/rom-partition-virtualization-handbook.md)，涵盖 ROM 容器、所有主要 Android 分区、文件系统、Boot Image、GKI、DTB/DTBO、AVB、VINTF/HAL、Guest 虚拟硬件、CoW、版本差异和验收门槛。该手册是 ROM pipeline 与 Guest Boot 阶段的实施细化规格。
+
+
+## Guest Display & Runtime Session Activity
+
+- 详细规划：[`docs/architecture/guest-display-runtime-session-activity-plan.md`](../architecture/guest-display-runtime-session-activity-plan.md)
+- 覆盖 Guest 启动状态机、SurfaceFlinger 到 Host SurfaceView 的图形链路、VirtIO 显示设备、帧队列/Fence、输入回传、截图/录像/转发、运行时快照、Compose Material 3 页面线框、Native/Kotlin 目录和 D0–D7 验收。
+- 当前状态：PLANNED。按先 Software Framebuffer + SurfaceView，再 Guest Kernel Display Device，再 Android Guest Graphics 的顺序实施；GPU 加速与完整 VM Runtime Snapshot 后置。
