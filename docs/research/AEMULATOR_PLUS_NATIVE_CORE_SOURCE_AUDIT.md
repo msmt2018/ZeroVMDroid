@@ -186,3 +186,199 @@ README 明确写明：真实 SELinux 在内核中；该项目将策略决策放�
 - `native/hwcomposer/`
 
 本文件记录的是已经从源代码/构建说明中确认的事实和明确列出的待审计项。没有逐文件完成的部分会保持“未审计”，不以 README、文件名或推测补齐结论。
+
+
+---
+
+## 7. 第二阶段：Vulkan bridge、gralloc、图形兼容层与 AIDL Camera
+
+> 本节继续基于固定上游提交 `98576099b268ccd6fc6c4cce848b77b8e6c71da6` 的实际源码。已逐项读取下列文件或其关键完整实现段；仍不代表 348 个生产候选文件全部完成。
+
+### 7.1 Vulkan bridge：不是“把 Vulkan 直接透传给 GPU”，而是用户态远程 Vulkan ICD
+
+本阶段已阅读：
+
+- `native/vkbridge/wire.h`
+- `native/vkbridge/gen.py`
+- `native/vkbridge/g_ops.h`
+- `native/vkbridge/g_codec.h`
+- `native/vkbridge/g_chain.h`
+- `native/vkbridge/g_guest.h`
+- `native/vkbridge/g_host.h`
+- `native/vkbridge/guest.c`
+- `native/vkbridge/host.c`
+- `native/vkbridge/build-guest-zig.sh`
+- `native/vkbridge/build-host-zig.sh`
+- `native/vkbridge/tests/hostmain.c`
+- `native/vkbridge/tests/run-desktop.sh`
+- `native/vkbridge/STATUS.md`
+
+**代码结构与职责**
+
+| 文件 | 实现职责 |
+|---|---|
+| `wire.h` | Guest/Host 共用 wire protocol。8 字节消息头（opcode + payload length），32-bit 对齐序列化，64-bit handle/size 用两个 32-bit word；支持 SCM_RIGHTS 传 FD；定义协议版本 4、最大消息 256 MiB、最大数组计数 2^22、解码 arena 上限 512 MiB。 |
+| `gen.py` | 从 Khronos `vk.xml` 生成 opcode、结构体 encoder/decoder、Guest 入口和 Host decoder。文件头明确写明生成基于 Vulkan-Headers 1.4.369；手写处理 pNext、memory mapping、实例/设备扩展筛选和 proc-address 等特例。 |
+| `g_ops.h` | 命令 ID、handle 类型表、命令名表及 Guest/Host 握手使用的命令列表 hash；生成版本声明 164 条 command。 |
+| `g_codec.h` | 大型生成文件，负责 Vulkan 结构体字段、数组、嵌套结构的编码和解码；不是独立原创 Vulkan 实现。 |
+| `g_guest.h` | 生成的 Guest ICD 入口：将 Vulkan 调用变成 opcode/payload，异步命令先排队，需返回值的调用 flush 后等待 Host answer。 |
+| `g_host.h` | 生成的 Host 命令处理器：解码参数、检查 handle、调用手机真实 Vulkan loader 的函数指针、编码返回值。 |
+| `g_chain.h` | pNext/扩展结构的手工适配和过滤支持。不能假设 Vulkan 所有扩展结构都能跨桥传递。 |
+| `guest.c` | Guest Vulkan HAL/ICD：对象 ID 映射、Guest API level / Vulkan version / extension gating、内存映射、gralloc/AHardwareBuffer 镜像、present/sync_fd、pNext 特例。 |
+| `host.c` | Host JNI/服务端：监听 Unix socket、每连接一个服务线程、Host Vulkan 初始化、对象 ID 到真实 VkHandle 映射、命令校验、内存导入、图像 copy-in/copy-out 和 Android AHardwareBuffer 支持。 |
+
+**上游来源判断**
+
+- Vulkan API registry 和结构体语义来自 Khronos Group 的 Vulkan-Headers / Vulkan-Docs 注册表；生成器注释锁定 `vk.xml 1.4.369`。
+- `g_codec.h/g_guest.h/g_host.h/g_ops.h` 是 Plus 的生成产物，属于 Khronos API 元数据驱动的本地生成代码；不能把它们说成 Khronos 官方实现。
+- `guest.c`、`host.c`、`wire.h`、`gen.py` 是该项目自有桥接实现的主要部分。精确生成输入文件本身没有包含在 `native/vkbridge/`，构建脚本通过 `KHR_INC` 默认读取系统 `/usr/include` 下的 Vulkan headers，因此需要额外锁定并校验输入 `vk.xml` 的实际来源与 SHA 才能完全复现。
+
+**调用流程**
+
+1. Guest Android loader 在 Guest rootfs 的 `vendor/lib[64]/hw/vulkan.default.so` 加载此 ICD。
+2. Guest ICD 把 VkHandle 转成每连接的数字 ID，编码命令并通过 Unix domain stream socket 发送。
+3. Host 侧 `vkhost_start` 创建 AF_UNIX listener；acceptor 为每个连接创建 detached `serve` worker。
+4. Host 用 ID 表查找真实 VkInstance/VkDevice/VkBuffer/VkImage/VkCommandBuffer 等对象，再调用手机自身 `libvulkan.so`。
+5. 返回值和输出结构编码回 Guest；命令录制类调用可先排队，减少每条 Vulkan API 的 round trip。
+6. swapchain / AHardwareBuffer 路径有额外像素传输和同步处理，不能等同于宿主 GPU 直接扫描 Guest buffer。
+
+**重要实现限制**
+
+- Guest ICD 对外暴露的 API level / Vulkan version / extensions 会根据 Android API 和 Host 驱动能力过滤；生成命令列表 164 不代表向应用完整暴露 164 条命令或全部 Vulkan 1.3 功能。
+- `gen.py` 注释明确指出：一般 pNext 链不传递，只处理特定 sampler/image-view 的 YCbCr conversion；`VkAllocationCallbacks` 不传递，Host 使用 NULL。
+- Guest 自行模拟部分 API：pipeline cache data 返回空、sparse resources 不支持、`vkQueueBindSparse` 返回 `VK_ERROR_FEATURE_NOT_PRESENT`。
+- 稀疏资源、部分外部内存/格式、部分扩展和 render-pass/dynamic-rendering 路径有明确限制；不能只看生成代码的 command 数量判断兼容度。
+- Guest/Host handle 表按 ID 与 kind 查找；当前读取到的 `vkh_lookup` 明确检查 ID 是否存在和 handle kind 是否匹配。仍需单独验证 parent-device 关联、生命周期、跨设备误用和销毁后 stale ID 的全部路径。
+- 解码器对标量、字节块、数组数量和 arena 分配有边界检查；Host 对消息长度限制为 256 MiB，并拒绝未知 opcode / 未握手消息。仍需把 malformed payload、尾随数据、异常 FD 数量、短读、断连时资源回收纳入 fuzz 结果，而不是只凭代码宣称协议安全。
+- `SO_PEERCRED` 当前用于记录连接 PID/UID；这本身不是授权策略。Unix socket 的目录权限、SELinux domain、服务启动顺序和谁能连接还要结合 Android 安装配置审计。
+- 共享内存的实现有两条路线：Host 可用 `VK_EXT_external_memory_host` 时导入 Guest memfd 页面；不可用时可尝试 Host 创建 BLOB AHardwareBuffer，再把 FD 返回 Guest。失败时回退 shadow-copy，逐 4 KiB 比较差异并经 socket 传输。不能简单写成“零拷贝 Vulkan”。
+- Host 端 `alloc_shared_core` 会检查 device/physical-device、host pointer alignment、FD size、importable memory type、Vulkan allocation/map 成功与否；AHardwareBuffer 路径还检查 dma-buf 与 Vulkan mapping 内容一致。真实手机 driver、SELinux 和 seccomp 条件必须实测。
+
+**测试证据和现实状态（来自同一提交的 STATUS.md）**
+
+- `run-desktop.sh` 在 Mesa lavapipe 上运行端到端测试，包含 compute、buffer/image transfer、offscreen triangle、swapchain/present、fences、线程、客户端异常退出和 hostile wire test；支持 ASan/UBSan，另有 32-bit guest 对 64-bit host 的 `--m32` 路径。
+- STATUS 记录过多轮真实设备日志和修复，包括 Android loader 缺失 Vulkan 1.1 查询入口、缺少 Vulkan 1.0 device procs、command pool reset 后 handle 丢失、AHardwareBuffer copy-back、纹理刷新竞态、SurfaceFlinger 多缓冲内容错乱、32-bit `VkExternalFormatANDROID` 字段偏移等。
+- STATUS 最后一条 2026-12-12 记录：32-bit Chrome / Android 12L 的黑窗口问题，原因是 32-bit 下 `VkExternalFormatANDROID.externalFormat` 偏移与 64-bit 不同，代码已改为通过结构体读取，增加了回归用例；该修复明确标注“未在手机上运行”。
+- STATUS 同时记录：Adreno 829 没有提供 `VK_EXT_external_memory_host`，Guest memfd import 失败，需转向 Host AHardwareBuffer BLOB fallback；该真实 AHardwareBuffer import 路径仍有未覆盖测试点。
+- STATUS 中多处图形修复有 desktop test 通过，但明确未在真实手机复验。因此必须区分“桌面回归通过”“某个历史设备日志曾验证”和“当前最新提交已在目标设备验证”。
+
+**性能与图像路径结论**
+
+- Vulkan command stream 能减少 Guest 侧 GPU 驱动依赖，但同步 API 调用仍需要 round trip。
+- shadow-copy 方案每次 submit 前比较映射内存，可能扫描很大的 arena；shared memfd/AHB 成功时减少复制，但依赖手机驱动外部内存能力。
+- AHardwareBuffer image mirror / present copy-back 仍可能把数 MB 图像通过 Unix socket 回传。STATUS 给出的例子是 768x1280 一帧约 3.9 MB；因此高帧率/高分辨率可能受 socket 带宽、同步等待和 CPU 拷贝制约。
+- 这是 Vulkan 用户态 API bridge，不是虚拟 GPU 内核设备，也不创建 Guest Kernel、Stage-2 页表或 VM 隔离边界。
+
+### 7.2 Gralloc：多代 ABI 适配和共享内存句柄，不是一个通用实现
+
+本阶段已阅读：
+
+- `native/grallocwrap/note.h`
+- `native/grallocwrap/gralloc_wrap.c`
+- `native/gralloc1/gralloc1_aemu.c`
+- `native/gralloc5/allocator.c`
+- `native/gralloc5/mapper.c`
+- `native/gralloc5/build.sh`
+
+**`grallocwrap/note.h` 与 `gralloc_wrap.c`**
+
+- `note.h` 定义 Plus 自己的 RGB note / metadata note，放在底层 gralloc buffer 映射区域末尾，供 HWC、camera、GL/Vulkan bridge 交换 stride、format、尺寸、dataspace、usage、buffer ID 和写入计数。
+- 其注释记录了对 AOSP default gralloc 和 Samsung Exynos handle 两种布局的特殊处理；通过检查 native_handle 的 version、fd 数、ints 数、magic、tag、PID 和地址映射，避免把 Mali/Amlogic 等不兼容 handle 当成自己的格式。
+- `note.h` 还说明跨进程复制的 handle 可能带着另一个进程中的旧虚拟地址；代码通过 raw `msync` 系统调用探测地址是否仍映射，避免直接解引用陈旧地址。注意注释中函数名 `note_mincore` 与实际发出的 syscall（msync）不一致，属于命名/注释误导，审计时应以汇编 syscall 号和调用参数为准。
+- `gralloc_wrap.c` 包装原始 AOSP gralloc，并在锁定/解锁时维护共享 metadata 写计数；它依赖特定 handle 布局，不能假设能包住任意 OEM gralloc。
+- STATUS 记录 2026-12-06 对写计数竞态的修复：write lock 时增加计数并置 `NOTE_LOCKED`，unlock 时清位并再次增加计数；有 desktop 单元测试覆盖 lock/unlock、只读 lock、失败 lock、外来 handle、空 handle、驱动内部 bump 和多线程。
+
+**Gralloc1**
+
+`native/gralloc1/gralloc1_aemu.c` 是面向 32-bit MT8696 Guest 的自包含 Gralloc1 模块，注释说明其目的是修复 allocator service 只尝试特定 module/device 名称导致无法打开 gralloc 的问题。
+
+- 以 memfd 为 backing store，handle 带单个 fd 和 buffer ID；进程内引用计数、映射和锁状态放在按 handle 指针索引的表中。
+- 实现 descriptor、format/stride/size 计算、allocate/import/retain/release、lock/unlock、transport size 等 Gralloc1 API。
+- 限制最大维度与单 buffer 大小（源码常量 256 MiB），支持一组明确列出的 RGB/YUV/RAW formats；其他格式返回 unsupported。
+- 对 IMG 私有 ioctl 提供少量兼容 stub；未知 function ID 返回 `GRALLOC1_ERROR_UNSUPPORTED`，因为调用端不检查 NULL 函数指针。
+- 这是项目针对目标固件 ABI 的适配实现，不是 AOSP 完整 gralloc1 的逐行 fork。
+
+**Gralloc5**
+
+- `allocator.c` 手写 Android 17 AIDL IAllocator v2 的 Binder NDK parcel 序列化/反序列化，并注册 `android.hardware.graphics.allocator-service.aemu`。
+- `mapper.c` 实现 stable-C IMapper 5 ABI，继续使用 engine default gralloc 分配、映射和 lock buffer，通过 `note.h` 中的 metadata 回答 format/plane/dataspace 等查询。
+- README/源码说明其不包含 AOSP generated AIDL code / AOSP headers；Parcel layout 按 NDK backend 手工布局。需要与 Android 17 对应 AOSP stable-C interface 和 libbinder_ndk 实际实现逐字段比对，不能只凭“接口版本 5”认定 ABI 兼容。
+- mapper 的 metadata 支持是有限子集：例如没有 DRM fourcc/modifier、metadata list 返回空、部分 setter unsupported、view support unsupported；dump 相关接口也不是完整诊断实现。
+- `m_lock` 等路径对 acquire fence 进行 poll 并关闭；需测试 poll 超时/错误是否应向上返回，不能默认等待成功。
+- 构建脚本显示 allocator service 链接时创建空的 `libbinder_ndk.so` stand-in，仅用于构建阶段提供符号/DT_NEEDED；运行时依赖 Guest 自身真实库。这不是把空 stub 一并打包运行，但必须在产物检查中确认没有误把 stand-in 输出混入 assets。
+
+### 7.3 Camera AIDL HAL：自有 Binder 服务，复用 Camera3 host core
+
+本阶段已阅读：
+
+- `native/camerahal-aidl/README.md`
+- `native/camerahal-aidl/camera_aidl_service.c`
+- `native/camerahal-aidl/host_core_a.h`
+- `native/camerahal-aidl/host_core_b.h`
+- `native/camerahal-aidl/sync-core.sh`
+- `native/camerahal-aidl/build-service-zig.sh`
+- `native/camerahal-aidl/tests/run.sh)
+
+确认如下：
+
+- Android 13+ 的 `android.hardware.camera.provider-service.aemu`，使用 `libbinder_ndk`，手工解析/写入 AIDL Parcel，不依赖 HIDL camera provider/device 实现或 hwservicemanager。
+- 支持的 frozen AIDL camera provider/device 版本 1..4；当前默认编译宏 `CAM_AIDL_VERSION=1`，通过 build script 参数指定接口版本。
+- Provider、Device、Session 三个 Binder 类分别处理 transaction code；服务注册为 `android.hardware.camera.provider.ICameraProvider/internal/0`。
+- Host 相机数据/控制/帧处理复用 `camerahal-n64/camera_hal3_host.c` 的内容；`sync-core.sh` 从原文件生成 `host_core_a.h` / `host_core_b.h`，因此这两个头文件是生成副本，不是独立原创上游。
+- 应用 buffer 经 AIDL NativeHandle 导入为 AHardwareBuffer，再用 `AHardwareBuffer_lockPlanes` 读取真实 plane 地址/stride；不要求通过 legacy gralloc module 锁定。
+- FMQ descriptor 返回空，metadata inline 传输；支持 IMPLEMENTATION_DEFINED、YCbCr_420_888、BLOB 的受限组合。
+- 明确不支持 RAW、input/offline session、HAL buffer management、physical camera、torch service、hotplug 等能力。
+- 测试脚本用 host-side fake Binder/AHardwareBuffer/CAM2 bridge，并在 ASan/UBSan 下验证 parcel framing、带 padding 的 plane stride、像素/JPEG trailer；README 明确声明“尚未在 guest 中运行”。
+- 上游接口来源是 AOSP `hardware/interfaces` 的冻结 AIDL camera provider/device 定义；具体本地镜像分支在 README 中标为 LineageOS lineage-24.0。精确生成文件/接口 revision 仍需保存 commit SHA 和 aidl hash 才可复现。
+
+### 7.4 GL compatibility helpers：每个小库只修复具体历史 ABI / driver 问题
+
+本阶段已阅读：
+
+| 文件 | 已确认实现 |
+|---|---|
+| `native/glbuf/glbuf.c` | preload 到 Android 4.4 GPU bridge server；包装 accept/read/poll，将每次 socket read 改成按 256 KiB chunk 预读，以降低每个 GL 命令多次 syscall 的开销。 |
+| `native/glid/glid.c` | preload hook `glGetString`，仅可通过环境变量改写 GL_VENDOR / GL_RENDERER；其他字符串交给真实驱动。它会造成 guest 看到的 GPU 名称与实际执行 GPU 不一致，不能作为可信硬件能力证明。 |
+| `native/glroute/route.c` | 对 32-bit native ARM64 engine 程序按线程选择真实 GL bridge 或 SwiftShader，线程首次调用时固定 backend；主要解决游戏 GL 与轻量 UI/Chromium RenderThread 对 renderer 的不同需求。 |
+| `native/glsplit/split.c` | EGL/GLES 多库名转发到单一桥接实例；修正 GL_UNPACK_ALIGNMENT / ROW_LENGTH 导致的纹理越界，并处理部分 client-side vertex array split。 |
+| `native/gles1fix/gles1fix.c` | 对 SwiftShader 4.1 fixed-function GLES1 颜色值恰好 1.0 时错误变黑的问题，将部分 current color/client arrays 值压到 0.9995；注释明确某些 buffer-backed color array 和 lighting 路径未覆盖。 |
+| `native/glbuf/glbuf.c` | 仅优化旧服务读取路径，不是图形 API 实现或新渲染后端。 |
+| `native/eglprobe/eglprobe.c` | 诊断 Guest EGL configs、ES2/ES3 context 创建、eglGetError 和 GL strings；用于定位 SurfaceFlinger 因 EGLContext 创建失败而退出的问题。 |
+
+这些模块分别依赖 Android EGL/GLES、SwiftShader 或项目已有 GL bridge。不能把它们统一归类成 ANGLE；在当前 ZeroDroid 产品路线中，GL/Vulkan host GPU bridge 可作为图形后端研究，但必须与 Guest VM 的内存、同步、buffer import/export 接口重新设计。
+
+### 7.5 本阶段形成的 ZeroDroid 参考边界
+
+可研究并重新设计的概念：
+
+- 版本化、ABI 中立的 host/guest 图形命令协议；
+- handle ID 与类型检查、FD 传递、共享内存协商和显式 fallback；
+- gralloc buffer metadata、跨进程 handle 生命周期和 fence 语义；
+- Guest Vulkan ICD 到 Host Vulkan 的 capability negotiation；
+- Camera2 host passthrough、AIDL service 和 buffer plane mapping；
+- Android 不同代际 gralloc/HAL ABI 适配策略；
+- desktop lavapipe + ASan/UBSan + hostile protocol test 的测试架构。
+
+不应照搬到 ZeroDroid 生产运行时：
+
+- QEMU linux-user engine；
+- 用 seccomp + userspace syscall emulation 伪装独立 Guest Kernel；
+- 仅靠 Binder daemon、SELinux userspace daemon 或伪造设备节点声称具备内核隔离；
+- 仅改写 GL_VENDOR / GL_RENDERER 就宣称真实 GPU identity 或 capability；
+- 将 Guest 普通 memfd/gralloc 线性 buffer 直接假设为手机 GPU 可用的 optimal-tiling Vulkan image；
+- 在未完成真实设备验证前宣称零拷贝、完整 Vulkan 1.3、完整 AIDL Camera 或 OEM 通用兼容。
+
+## 8. 后续剩余任务（更新）
+
+- [ ] 348 个生产候选文件仍需逐文件完成，不以本阶段模块级总结代替。
+- [ ] `vkbridge` 的 164-command 生成表需要与实际 `COMMANDS`、Host/Guest proc exposure、STATUS 中历次手工补丁逐项核对；特别要核对 `gen.py` 与生成头文件是否可从当前输入精确再生。
+- [ ] 对 Vulkan Host 的 parent-device / parent-instance handle 关系、跨设备资源误用、handle 销毁和多连接隔离增加负面测试。
+- [ ] 对 Vulkan protocol 做独立 fuzz：异常 FD、SCM_RIGHTS 多 FD、MSG_CTRUNC、长度截断、数组计数、pNext 非法结构、连接半关闭、重复/乱序命令、巨大分配和资源耗尽。
+- [ ] 在至少一台真实 Android 设备完成当前固定提交的 Vulkan 1.0/1.1 loader、SurfaceFlinger present、AHardwareBuffer、sync_fd、32-bit guest 全链路回归；当前 STATUS 中最新修复仍有未实机验证项。
+- [ ] 锁定 Vulkan-Headers 的精确 Git commit 和 `vk.xml` SHA-256，而不是只写 1.4.369 版本字符串。
+- [ ] 对 `gralloc5` stable-C mapper ABI、allocator AIDL parcel layout 与 AOSP/Android 17 官方定义逐字段比对。
+- [ ] 对 `grallocwrap/note.h` 自定义 handle metadata 做跨进程、进程退出、FD 重用、地址重映射、buffer size 极值和并发 lock/unlock 测试。
+- [ ] 对 Camera AIDL service 的 provider/device/session 每个 transaction code、parcel field order、interface version/hash、错误语义与 AOSP frozen AIDL 版本做逐方法比对；当前测试不等于 guest 实机验证。
+- [ ] 继续审计 Camera HAL 3 host passthrough、GNSS、Radio、Power、Keymaster、NPU、Light、Sound Trigger、HWC、Vulkan/GL tests 和其余未完成 native 目录。
+- [ ] 对 296 个 vendored 文件追溯上游项目、版本、许可证、patch 和是否真正参与生产链接。
+
