@@ -753,3 +753,13 @@ The repository currently has no root Android Gradle app/module configuration. Th
 ## ANGLE 图形引擎集成规划
 
 - [ANGLE + Guest Display 图形后端完整架构与实施计划](docs/architecture/angle-graphics-backend-integration-plan.md)
+
+
+## 双 GKI 内核引擎与 ACK 源码
+
+- [Host GKI / Guest Kernel 双内核引擎架构](docs/architecture/dual-gki-kernel-engine.md)
+- [ACK/GKI 完整源码同步、版本锁定与构建指南](docs/development/KERNEL_SOURCE_SYNC.md)
+- [Kernel 源码工作区说明](kernel/README.md)
+- [Host GKI Engine 配置边界](kernel/host-gki/README.md)
+- [Guest Kernel Engine 配置边界](kernel/guest-kernel/README.md)
+- 手动工作流：`.github/workflows/sync-ack-gki-kernels.yml`（在 Actions 中运行后下载完整源码 artifact）。
