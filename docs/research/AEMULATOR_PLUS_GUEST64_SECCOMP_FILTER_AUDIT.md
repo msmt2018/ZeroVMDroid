@@ -92,3 +92,17 @@ filter 对 `prctl` 的 option 参数单独分支，重点 trap `PR_CAPBSET_DROP`
 当前 filter 具备明确的 syscall trap dispatch，但其核心信任判断包含一个覆盖 4 MiB 的 instruction-pointer allow window。由于 Guest 和 Runner 共用地址空间、Guest mmap 仍能进入 Host mmap handler、mprotect 通常未被 trap，必须优先验证该 window 是否能被 Guest-controlled executable mapping 占用。
 
 **在 IP-window PoC、全版本 filter matrix 和宿主 app seccomp 组合测试完成前，不应将 AEmulator Plus Guest64 的 seccomp 机制描述为已经建立可靠的 Guest syscall isolation。**
+
+
+## 7. Build script cross-check：未见预留整个 allow window
+
+进一步读取上游 `native/guest64/build.sh`（blob SHA `5bacf86a03ca3ebc09764ab52d405c92031d79ca`）：
+
+- Runner 以 `-static -nostdlib -ffreestanding -fno-pic -no-pie` 编译；
+- 链接地址固定为 `--image-base=0x2000000000`；
+- 脚本没有对 `[IMAGE_BASE, IMAGE_BASE + IMAGE_SPAN)` 做完整 reserve；
+- `run64.c` 的 `tramp_init()` 只寻找并映射一个 64 KiB slot，而不是保留整个 4 MiB 区间。
+
+这进一步支持“4 MiB allow window 中可能存在可映射空洞”的静态推断。但仍需读取最终 ELF 的 PT_LOAD/LOAD segment、BSS 实际终点，并在真实运行进程中枚举映射，才能确认空洞的精确位置与可利用性。
+
+**审计状态更新：** IP-window 问题从“仅由 BPF 规则推导”提升为“BPF 规则 + build script 均未显示完整窗口保留”的高优先级潜在缺陷；仍未完成运行时 PoC，不标记为已利用。
