@@ -1,0 +1,124 @@
+name: Sync Host GKI and Guest Kernel sources
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_branch:
+        description: "Android kernel manifest branch"
+        required: true
+        default: "common-android16-6.12"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dual-kernel-source-sync-${{ inputs.manifest_branch }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync complete ${{ matrix.label }} source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: host
+            label: Host GKI
+            root: host-gki
+          - role: guest
+            label: Guest Kernel
+            root: guest-kernel
+    env:
+      MANIFEST_BRANCH: ${{ inputs.manifest_branch }}
+      SOURCE_ROOT: ${{ matrix.root }}
+      GIT_TERMINAL_PROMPT: "0"
+    steps:
+      - name: Checkout ZeroVMDroid project
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+
+      - name: Install Repo and source tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y git curl python3 rsync zstd
+          mkdir -p "${HOME}/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "${HOME}/bin/repo"
+          chmod a+x "${HOME}/bin/repo"
+          echo "${HOME}/bin" >> "${GITHUB_PATH}"
+          repo --version
+          git --version
+
+      - name: Validate manifest branch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "${MANIFEST_BRANCH}" =~ ^[A-Za-z0-9._/-]+$ ]] || {
+            echo "::error::Invalid manifest branch name"
+            exit 1
+          }
+          git ls-remote --exit-code https://android.googlesource.com/kernel/manifest "refs/heads/${MANIFEST_BRANCH}" >/dev/null
+
+      - name: Initialize and sync full manifest checkout
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "${SOURCE_ROOT}"
+          cd "${SOURCE_ROOT}"
+          repo init -u https://android.googlesource.com/kernel/manifest \
+            -b "${MANIFEST_BRANCH}" --no-clone-bundle
+          repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
+
+          repo manifest -r -o .zerovmdroid-manifest.xml
+          repo forall -c 'printf "%s\t%s\t%s\n" "$REPO_PATH" "$REPO_REMOTE" "$(git rev-parse HEAD)"' \
+            | sort > .zerovmdroid-project-revisions.tsv
+
+          {
+            printf "role=%s\n" "${{ matrix.role }}"
+            printf "manifest_branch=%s\n" "${MANIFEST_BRANCH}"
+            printf "synced_at_utc=%s\n" "$(date -u +%FT%TZ)"
+            printf "repo_version=%s\n" "$(repo --version | head -n1)"
+            printf "git_version=%s\n" "$(git --version)"
+            printf "project_count=%s\n" "$(wc -l < .zerovmdroid-project-revisions.tsv)"
+          } > .zerovmdroid-source-lock.env
+
+          test -s .zerovmdroid-manifest.xml
+          test -s .zerovmdroid-project-revisions.tsv
+          test -d common
+          test -d build/kernel
+          test -e tools/bazel
+          echo "Synced projects: $(wc -l < .zerovmdroid-project-revisions.tsv)"
+
+      - name: Verify source checkout and publish summary
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -d "${SOURCE_ROOT}/.repo"
+          test -d "${SOURCE_ROOT}/common"
+          test -d "${SOURCE_ROOT}/build/kernel"
+          {
+            echo "## ${{ matrix.label }} source sync"
+            echo
+            echo "- Root directory: /${SOURCE_ROOT}/"
+            echo "- Manifest: ${MANIFEST_BRANCH}"
+            echo "- Projects: $(wc -l < "${SOURCE_ROOT}/.zerovmdroid-project-revisions.tsv")"
+            echo "- Repo metadata: /${SOURCE_ROOT}/.repo/"
+            echo "- Locked manifest: /${SOURCE_ROOT}/.zerovmdroid-manifest.xml"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload complete root-level source tree
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerovmdroid-${{ matrix.root }}-${{ inputs.manifest_branch }}-${{ github.run_id }}
+          path: |
+            ${{ matrix.root }}/
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

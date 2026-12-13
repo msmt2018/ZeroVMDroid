@@ -733,3 +733,21 @@ DroidVM 已纳入外部源码研究清单，固定 revision 为 5412389651e3077b
 5. Android GSI Guest 的额外启动要求：Guest Kernel/GKI、DTB、ramdisk、Binder、SELinux、VINTF/HAL、AVB 和 Android 图形栈。
 
 边界：DroidVM 上游包含 crosvm 与 QEMU。ZeroDroid 只借鉴架构、协议和测试方法；QEMU 不进入 ZeroDroid 生产执行核心。任何代码复用须单独审查 GPL-3.0、子模块许可证、依赖闭包和架构适配。源码导入不等于 ZeroDroid 功能集成。
+
+
+## 双 GKI 内核引擎与 ACK 源码工作区
+
+- Host GKI 与 Guest Kernel 是两个独立内核构建目标，均以 ACK/GKI 为源码基础；Native VMM 是连接两者的用户态运行时，不是第三套内核。
+- Host/Guest 首个共同源码基线为 `common-android16-6.12`；两者独立配置、补丁、构建输出、Binder IPC 域和测试记录。Android 17/6.18 作为单独升级评估，不与 6.12 混用 KMI 结论。
+- 完整源码由 `.github/workflows/sync-ack-gki-kernels.yml` 使用官方 kernel manifest + `repo sync` 获取，工作区位于 `kernel/ack/`；同步后上传包含 `.repo` 元数据和 source lock 的 workflow artifact。
+- 项目仓库只维护 Host/Guest 配置、补丁、脚本、manifest 和版本锁文件，不把数 GB 上游源代码写入普通 Git 历史。
+- 详细架构：`docs/architecture/dual-gki-kernel-engine.md`；同步与构建：`docs/development/KERNEL_SOURCE_SYNC.md`。
+- 状态：工作流与目录说明已加入开发分支；完整源码仍需运行 Actions workflow 才能确认下载成功。
+
+
+## 免 Root GSI 虚拟化产品分级与总体架构
+
+- [双内核引擎与免 Root GSI 虚拟化总体方案](docs/architecture/zero-root-gsi-virtualization-overall-plan.md)
+- 产品分级：Level A Native Hypervisor、Level B OEM Host Service、Level C Cooperative Host、Level D Userspace Compatibility。
+- 实施边界：AVF/KVM/Gunyah/GZVM 使用各自正式接口；Binder 控制面鉴权；Guest/Host Binder 双域隔离；Hook 仅用于兼容性/观测，不用于绕过权限或伪造 VM。
+- 端到端验收：Hypervisor VM smoke test、Guest Kernel boot、Android GSI Launcher、图形/输入/存储/网络和稳定性测试。
