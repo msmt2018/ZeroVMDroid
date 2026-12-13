@@ -240,7 +240,7 @@ jobs:
           cd source-bundle/kernel/upstream/ack
           tools/bazel run --defconfig_fragment="$FRAGMENT_LABEL" //common:kernel_aarch64_dist -- --destdir="$GITHUB_WORKSPACE/$OUTPUT/dist"
           test -n "$(find "$GITHUB_WORKSPACE/$OUTPUT/dist" -type f -print -quit)"
-          find "$GITHUB_WORKSPACE/$OUTPUT/dist" -type f -print0 | sort -z | xargs -0 sha256sum > "$GITHUB_WORKSPACE/$OUTPUT/dist/SHA256SUMS"
+          find "$GITHUB_WORKSPACE/$OUTPUT/dist" -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > "$GITHUB_WORKSPACE/$OUTPUT/dist/SHA256SUMS"
 
       - name: Record provenance
         if: always()
@@ -259,6 +259,7 @@ jobs:
             echo "source_run_id=$GITHUB_RUN_ID"
             echo "workflow_run_id=$GITHUB_RUN_ID"
             echo "commit=$GITHUB_SHA"
+            echo "result=${{ job.status }}"
             echo "built_at_utc=$(date -u +%FT%TZ)"
           } > "$GITHUB_WORKSPACE/$OUTPUT/build-provenance.env"
           cp "${{ matrix.config_doc }}" "$GITHUB_WORKSPACE/$OUTPUT/BUILD_CONFIG.md"
