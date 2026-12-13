@@ -1,92 +1,71 @@
 # ACK / GKI / 双内核源码同步指南
 
-## 1. 同步目标
+## 1. 目标与目录布局
 
-ZeroVMDroid 使用官方 Android kernel repo manifest 获取完整 ACK/GKI 源码和构建依赖。Host 与 Guest 是两个独立构建目标，但第一阶段共享同一份 ACK source checkout，使用独立配置、补丁、输出目录和测试记录，避免重复保存相同上游源码。
+Host GKI 和 Guest Kernel 必须作为两个独立的完整源码工作树同步，分别保留 Repo 元数据、manifest 锁和各项目 commit SHA。两者当前默认使用同一 ACK manifest branch，但分别执行完整 repo init / repo sync，不共享工作树或构建输出。
 
-默认 manifest：
-- 主线：`https://android.googlesource.com/kernel/manifest`
-- 主线分支：`common-android16-6.12`
-- 下一代参考：`common-android17-6.18`（通过 workflow 输入切换，不与 6.12 混合）
-- 构建系统：Kleaf / Bazel；Android 14+ 不使用旧 `build.sh` 作为正式构建入口。
+默认源：
+- Manifest：https://android.googlesource.com/kernel/manifest
+- 默认分支：common-android16-6.12
+- 下一代评估：common-android17-6.18（必须单独触发、单独锁定）
+- 构建系统：Kleaf / Bazel
 
-## 2. 工作流
+同步后 artifact 的根目录布局：
 
-文件：`.github/workflows/sync-ack-gki-kernels.yml`
+    ZeroVMDroid/
+    ├── host-gki/                 # 完整 Host ACK/GKI Repo checkout
+    │   ├── .repo/                # Repo metadata
+    │   ├── common/
+    │   ├── build/kernel/
+    │   ├── .zerovmdroid-manifest.xml
+    │   ├── .zerovmdroid-project-revisions.tsv
+    │   └── .zerovmdroid-source-lock.env
+    └── guest-kernel/             # 完整 Guest ACK/GKI Repo checkout
+        ├── .repo/
+        ├── common/
+        ├── build/kernel/
+        ├── .zerovmdroid-manifest.xml
+        ├── .zerovmdroid-project-revisions.tsv
+        └── .zerovmdroid-source-lock.env
 
-触发：GitHub Actions → Sync ACK/GKI kernel source trees → Run workflow。
+## 2. 运行工作流
 
-输入：
-- `manifest_branch`：默认 `common-android16-6.12`。
-- `sync_reference_sources`：是否额外同步 kernel/configs、Binder module 和 AVF 参考源码。
+工作流文件：.github/workflows/sync-ack-gki-kernels.yml
 
-工作流在 runner 的项目根目录下生成：
-- `kernel/ack/`：完整 repo manifest checkout，包含 common kernel、kernel/build(Kleaf)、manifest 管理数据、manifest 定义的 modules 和 toolchains。
-- `kernel/host-gki/`：Host 专用配置/补丁/设备 profile（仓库维护）。
-- `kernel/guest-kernel/`：Guest 专用配置/补丁/DTB 方案（仓库维护）。
-- `kernel/source-lock/`：固定的 repo manifest、每个 project revision、工具链信息。
+1. 打开 GitHub Actions。
+2. 选择 Sync Host GKI and Guest Kernel sources。
+3. 点击 Run workflow。
+4. 默认选择 common-android16-6.12；需要评估 Android 17 时另行选择 common-android17-6.18。
+5. 工作流会启动两个独立 runner job：Host GKI 和 Guest Kernel。每个 job 都独立执行完整 Repo 同步，并上传自己的完整源码 artifact。
+6. 两个 job 均成功后，分别下载两个 artifact，并解压到 ZeroVMDroid 仓库根目录的 host-gki/ 与 guest-kernel/。
 
-Host 和 Guest 从同一 ACK checkout 构建，但使用完全独立的配置和输出目录。不要把 Host Image 当成 Guest Image，也不要将 Host vendor modules 复制到 Guest。
+每个 artifact 均包含隐藏的 .repo/ 元数据、完整 manifest checkout、固定 revision 清单和同步环境信息。保留这些文件，不要只复制 common/ 子目录。
 
-## 3. 获取完整源码
+## 3. 重要：Git 仓库与 Actions artifact 的区别
 
-官方方式是 Repo：
-```bash
-mkdir -p kernel/ack
-cd kernel/ack
-repo init -u https://android.googlesource.com/kernel/manifest \
-  -b common-android16-6.12 --no-clone-bundle
-repo sync -c --no-tags -j4
-repo manifest -r -o ../source-lock/repo-manifest.xml
-```
+完整 ACK/GKI 工作树通常是数 GB、包含大量独立 Git project。GitHub 普通 Git 仓库不适合直接提交这类完整上游镜像：单文件超过 100 MiB 会被拒绝，仓库体积和历史也会快速膨胀。Git LFS 也有单文件、存储和带宽配额，不适合未经预算评估就将整个多仓库工作树逐文件转存。
 
-`repo sync` 会按 manifest 获取 common kernel、Kleaf/build system、manifest 中列出的 common modules、toolchain 和其他构建依赖。实际项目清单以锁定的 manifest 为准，不应在文档中静态假设某个模块一定存在。
+因此本工作流将完整源码上传为与该仓库关联的 GitHub Actions artifacts，解压后目录就是仓库根目录布局；它不会自动把数 GB 源码 commit 到 main 或 PR 分支。Artifact 默认保留 30 天。若必须让源码长期可寻址，应采用独立源码镜像仓库/组织级存储或经过配额评估的 LFS，而不是把上游源码塞进应用主仓库 Git 历史。
 
-可选参考源：
-- `kernel/configs`：Android kernel config references。
-- `kernel/common-modules/binder`：Binder module source（若该 branch 使用独立 module）。
-- `platform/packages/modules/Virtualization`：AVF userspace/framework reference；它不是 Host GKI 或 Hypervisor 本身。
+## 4. Host 与 Guest 的工程边界
 
-## 4. 独立构建原则
-
-Host:
-- config/patch/device profile：`kernel/host-gki/`
-- 输出目录：`out/host-gki/`
-- 目标：物理设备匹配的 Host GKI 与模块；必须匹配 KMI、vendor modules、DTB、boot chain。
-
-Guest:
-- config/patch/DTB profile：`kernel/guest-kernel/`
-- 输出目录：`out/guest-kernel/`
-- 目标：虚拟 ARM64 Guest Kernel、Guest DTB 和 Guest modules；需要 Binder、VirtIO、文件系统和 Android boot config。
-
-正式构建入口必须从对应 ACK branch 的 Kleaf targets/configuration 获取。不能凭空假设一个统一 target 对所有 Android kernel branches 都存在。先列出/检查该 branch 的 Kleaf targets，再固定 ZeroVMDroid wrapper。
+- Host GKI：物理 Android 设备内核。设备启动链、vendor modules、DTB/DTBO、firmware、AVB、KMI 必须按具体设备适配。
+- Guest Kernel：VM 内运行的 ARM64 内核。独立配置 Guest Binder、VirtIO、虚拟 GIC/timer、Guest DTB、文件系统和 Android bootconfig。
+- 两者可以使用相同 ACK manifest branch，但配置、patch、构建输出和验证必须分离。
+- Guest 不得复用 Host vendor modules；Host Image 不能直接当作 Guest Image。
+- 源码同步成功不等于内核编译成功，也不等于设备可启动或 GSI 已启动。
 
 ## 5. 同步后验证
 
-```bash
-repo status
-repo manifest -r -o ../source-lock/repo-manifest.xml
-repo forall -c 'printf "%s\t%s\n" "$REPO_PATH" "$(git rev-parse HEAD)"'
-```
+每个源码目录均必须包含 .repo/、.zerovmdroid-manifest.xml、.zerovmdroid-project-revisions.tsv、.zerovmdroid-source-lock.env、manifest 所列的 common/、build/kernel/ 和其他 project。
 
-必须记录：
-- manifest branch 和 manifest revision；
-- 每个 repo path、remote、revision、commit SHA；
-- Kleaf/Bazel 版本和预置 toolchain；
-- Host/Guest config hash；
-- 未同步/缺失的 manifest projects；
-- 工作流 run ID 和 artifact digest。
+可在下载解压后运行：
 
-## 6. 下载 workflow artifact
+    cd host-gki && repo status
+    cd ../guest-kernel && repo status
 
-完整源码不会写入 Git 普通历史。workflow 将 `kernel/ack`、Host/Guest 配置目录和 source lock 打包成 artifact。下载 artifact 后，将其解压到本地 ZeroVMDroid 仓库根目录，保留 `kernel/ack/.repo` 以便后续 `repo sync`、分支切换和源码开发。
+正式构建前还需要从锁定分支检查 Kleaf targets、配置和工具链版本，再建立独立的 out/host-gki/ 与 out/guest-kernel/。
 
-Artifact 的存在才表示该次源码同步完成；workflow 文件合并或创建成功不代表源码已下载。
+## 6. 许可与分发
 
-## 7. 限制
-
-- 完整 ACK/GKI 源码和预置工具链可能占用数 GB 存储和较长下载时间。
-- GitHub-hosted runner 磁盘和 artifact 保留策略有上限；超限时应分拆为 source checkout 与 build artifact，不要退回 shallow clone 后宣称完整历史。
-- 上游仓库各自保留 LICENSE/COPYING/NOTICE；同步不代表获得额外再分发权。
-- 只下载源码不代表 Host GKI 能在任意设备启动，更不代表 Guest GSI 已可运行。
-- Android 16/6.12 与 Android 17/6.18 的 KMI/ABI 必须分开处理。
+同步时保留上游每个 project 的 LICENSE、COPYING、NOTICE 和 Git 历史元数据。源码可下载不代表自动获得超出上游许可证的再分发权。不要在没有逐仓库许可审查前公开二次镜像。
