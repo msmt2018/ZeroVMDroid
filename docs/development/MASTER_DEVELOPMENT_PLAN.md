@@ -711,3 +711,11 @@ CI 最少包括：
 - 详细规划：[`docs/architecture/guest-display-runtime-session-activity-plan.md`](../architecture/guest-display-runtime-session-activity-plan.md)
 - 覆盖 Guest 启动状态机、SurfaceFlinger 到 Host SurfaceView 的图形链路、VirtIO 显示设备、帧队列/Fence、输入回传、截图/录像/转发、运行时快照、Compose Material 3 页面线框、Native/Kotlin 目录和 D0–D7 验收。
 - 当前状态：PLANNED。按先 Software Framebuffer + SurfaceView，再 Guest Kernel Display Device，再 Android Guest Graphics 的顺序实施；GPU 加速与完整 VM Runtime Snapshot 后置。
+
+
+## ANGLE 图形引擎与 Guest Display 加速
+
+- 详细规划：[`docs/architecture/angle-graphics-backend-integration-plan.md`](../architecture/angle-graphics-backend-integration-plan.md)
+- ANGLE 仅作为 GLES/EGL API 转换与图形执行后端；Guest GPU 虚拟化、命令传输、Scanout、Host 呈现、Capture 均保持独立模块。
+- 推荐顺序：ANGLE Android 构建 PoC → Host ANGLE + SurfaceView → Software Framebuffer 合成 → Guest Scanout → Guest Android 图形栈 → Remote GLES → Buffer Sharing/Fence 优化。
+- 当前状态：PLANNED，尚未代表已构建或集成 ANGLE。
