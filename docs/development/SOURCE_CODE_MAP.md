@@ -32,7 +32,7 @@ ZeroVMDroid/
 - App 当前可见 Kotlin 源码入口只有一个 Compose UI 文件；不能推断完整导航、VM 管理、ROM 导入和 native runtime 已实现。
 - 本次读取到的仓库顶层清单未显示完整 Gradle/CMake/Rust 工程配置；工程基线需先盘点/补齐。
 - 已有三份架构文档是设计基线，不是功能完成证明。
-- `sources/upstream-repositories.tsv` 当前 50 条仓库记录。
+- `sources/upstream-repositories.tsv` 当前 69 条仓库记录。
 - `third_party/upstream` 存在若干仓库目录；必须进一步核对文件数、子模块内容、LFS pointer、许可证和 commit。
 - 当前 workflow 的矩阵 Job 改造已经提交，但需要真实 Actions Run 验证。
 
@@ -242,7 +242,7 @@ guest/
 
 Guest 工件需记录来源、版本、SHA-256、构建参数、Kernel config、模块 ABI、设备 profile 和许可证。不能把厂商手机 Kernel 随意作为通用虚拟机 Kernel。
 
-## 6. 50 个上游仓库的用途索引
+## 6. 69 个上游仓库的用途索引
 
 | 分组 | manifest key |
 |---|---|
@@ -253,7 +253,7 @@ Guest 工件需记录来源、版本、SHA-256、构建参数、Kernel config、
 | AVF / VMM 参考 | android-virtualization-framework、crosvm |
 | Guest Kernel modules | kernel-virtual-device、kernel-virtio-msg、kernel-binder |
 | Graphics / GPU | gfxstream、virglrenderer、mesa、swiftshader、vulkan-headers、vulkan-loader、angle、libdrm |
-| OTA / filesystem | payload-dumper-go、erofs-utils、e2fsprogs |
+| OTA / filesystem | payload-dumper-go、erofs-utils、e2fsprogs、f2fs-tools、brotli |
 | Compression / archive | lz4、zstd、xz、libarchive、zlib、libziparchive |
 | Protocol / serialization | protobuf、virtio-spec |
 | Device tree | dtc、libufdt |
@@ -328,3 +328,8 @@ Guest 工件需记录来源、版本、SHA-256、构建参数、Kernel config、
 - 免 Root 运行时边界：`docs/architecture/non-root-runtime-backends.md`
 - 上游清单：`sources/upstream-repositories.tsv`
 - 导入工作流：`.github/workflows/import-upstream-sources.yml`
+
+
+## ROM/Guest 分区处理详细手册
+
+- `docs/architecture/rom-partition-virtualization-handbook.md`：ROM 容器、全分区用途、文件系统、boot/DTB/AVB、VINTF/HAL、虚拟硬件、Guest Boot Bundle、版本差异和分阶段验收。
