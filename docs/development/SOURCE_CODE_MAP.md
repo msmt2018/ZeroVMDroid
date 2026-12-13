@@ -333,3 +333,11 @@ Guest 工件需记录来源、版本、SHA-256、构建参数、Kernel config、
 ## ROM/Guest 分区处理详细手册
 
 - `docs/architecture/rom-partition-virtualization-handbook.md`：ROM 容器、全分区用途、文件系统、boot/DTB/AVB、VINTF/HAL、虚拟硬件、Guest Boot Bundle、版本差异和分阶段验收。
+
+
+## Guest Display 与 Session Activity 规划
+
+- `docs/architecture/guest-display-runtime-session-activity-plan.md`：Guest 启动状态机、Android 图形栈、SurfaceView/Native Renderer、VirtIO 显示设备、帧传输/Fence、输入坐标映射、截图/录像/画面转发、VM 状态快照、Compose Material 3 UI 线框、Kotlin/Native 目标源码地图和 D0–D7 验收计划。
+- 当前状态：PLANNED。该文档是架构和实施规划，不代表 Display Device、Renderer、Session Service 或 Guest Android 图形栈已经实现。
+- 建议模块：`core:graphics`、`core:capture`、`native:display`、`test:graphics`、`test:display`、`test:capture`。新增前先核对 Gradle settings 和现有模块，避免重复模块。
+- 关联主计划：先完成 Guest Kernel/VMM 和基础虚拟设备，再按 D0→D7 顺序实现显示链；GPU 加速和 Runtime Snapshot 不作为第一阶段前置条件。
