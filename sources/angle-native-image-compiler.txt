@@ -1,0 +1,53 @@
+ANGLE ESSL compiler source record
+=================================
+
+Upstream repository:
+  https://chromium.googlesource.com/angle/angle
+
+Pinned revision:
+  a03f7cbe9746a577b50629b78f10505744a40291
+
+Requested source area:
+  src/compiler/translator/
+  src/compiler/preprocessor/
+  src/libANGLE/
+  src/libANGLE/renderer/
+
+Purpose in ZeroDroid:
+  Research and integrate ESSL shader parsing, validation, translation and
+  renderer-facing shader/program handling for the guest graphics pipeline.
+  This is a graphics/shader compiler component. It is not a ROM image,
+  boot-image or partition-image compiler.
+
+Revision verification:
+  The pinned revision exists in the canonical Chromium ANGLE repository.
+  The source import manifest pins this exact commit rather than tracking main.
+
+Build/integration constraints:
+  - Treat the ANGLE repository as the source of truth for GN build files,
+    DEPS pins, generated files and third-party dependencies.
+  - Do not copy src/compiler/translator alone and assume it is standalone.
+  - Preserve ANGLE's upstream license, copyright headers and third-party
+    NOTICE/license material.
+  - Build and test the shader translator independently before connecting it
+    to ZeroDroid's guest GLES/Vulkan graphics bridge.
+  - Keep the renderer/backend selection separate from ESSL translation.
+
+Related license records supplied with the request:
+  - xxHash: BSD 2-Clause; preserve Yann Collet's copyright and disclaimer.
+  - OpenCL ICD Loader and OpenCL-Headers: Apache-2.0; preserve Khronos
+    copyright, license and any upstream NOTICE attribution.
+  - Mbed TLS: dual Apache-2.0 OR GPL-2.0-or-later; record the selected
+    licensing path for each redistribution.
+
+These related libraries are registered as independent upstream sources where
+applicable. Their supplied license texts do not establish that ANGLE itself
+requires or links them. Confirm actual dependency edges from the pinned
+ANGLE DEPS/GN configuration before integrating them.
+
+Import destination after a successful Actions run:
+  third_party/upstream/angle/
+
+The workflow's UPSTREAM.md records the imported Git commit. A successful
+workflow run, not merely a manifest entry, is the evidence that the source
+snapshot has been downloaded and committed.
