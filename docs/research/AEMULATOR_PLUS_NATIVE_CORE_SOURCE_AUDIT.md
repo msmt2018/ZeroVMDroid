@@ -916,3 +916,147 @@ native/guest64/build.sh 逐 tag 进入对应目录，使用 NDK clang 静态构�
 - [ ] 对 hwcomposer MediaTek std::vector ABI 适配做不同 libc++ 版本的 binary layout 验证，并证明所有输出 vector 的内存由正确 allocator 管理。
 - [ ] 对 composer32 的 AOSP source revision、Android.bp dependency closure、RTTI objects 和 libfmq EventFlag ABI 进行 reproducible build / device test。
 - [ ] 审计最终 assets 中所有 Audio/Camera/HWC binaries 的 DT_NEEDED、SONAME、ELF class、ABI 和 build-id，防止临时 stub library 或错误架构二进制混入。
+
+
+---
+
+## 18. 第八阶段：Guest shims / Project A ADSS / legacy platform compatibility / V3D software GPU
+
+### 18.1 xattrshim：为 QEMU ARM32 Guest 伪造 xattr 兼容，不是 SELinux
+
+已阅读 native/xattrshim/xattr_shim.c。
+
+- LD_PRELOAD 拦截 32-bit bionic Guest 的 getxattr/lgetxattr/fgetxattr/setxattr/lsetxattr/fsetxattr。
+- 先调用宿主真实 syscall；只有内核返回 ENOSYS 才进入模拟。
+- security.selinux 返回固定 label；其他 getxattr 返回 ENODATA；setxattr 成功但不保存。
+- 第二项功能：对 QEMU user-mode 在进入 Host 前就拒绝的 NETLINK_NETFILTER 等 family，重试为 NETLINK_KOBJECT_UEVENT，让 runner 提供模拟 socket，供 netd 的 NFLogListener 等初始化。
+- 文件头明确写出“Guest no SELinux”；因此它只解决 installd restorecon/xattr 调用兼容，不能提供 SELinux 强制访问控制或持久 label store。
+- 适用对象是 32-bit ARM Guest under QEMU，不是 guest64 native ARM64 runner 的通用实现。
+
+### 18.2 guestshim x86：独立 raw int 0x80 preload 适配，不是 ARM shim 的逐字节复用
+
+已阅读 native/guestshim/aemushim_x86.c、ashmem_x86.c、binderguard_core.h、vinput.h、netmgr.h、uevent.h。
+
+- aemushim_x86.c 是 32-bit x86 Guest 的 raw int 0x80 shim，处理 /proc/self/fd/readlink/getsockname 隐藏 Host path、xattr、seccomp、SO_MARK、alarm clock、touchpad/keyboard、virtual console 等；源码明确列出 ARM shim 的 power/mount/execve script/netmgr 等其他 hook 并未全部 port。
+- ashmem_x86.c 用 memfd_create + ftruncate 替代旧 ashmem_create_region；解决 libcutils 只接受字符设备 stat 的旧检查。
+- binderguard_core.h 把 Binder foreign object 过滤逻辑抽成无系统调用的可测试核心；当 daemon 错误地把另一个进程的 BINDER_TYPE_BINDER pointer/cookie 原样交给接收者时，清空 binder/cookie 并返回 null binder，避免 libbinder 把远程进程地址当本地 IBinder* 解引用；并维护 BC_FREE_BUFFER 与原 daemon buffer accounting 对应。
+- vinput.h 为 mouse/keyboard、S-Pen、Xperia Play slider、generic gamepad 生成 EVDEV 节点行为；设备节点由 App 创建为空节点，open 返回与 App 的 socket，EVIOC* 查询由 shim 回答。
+- netmgr.h 通过 peer Unix socket path 识别 AEmulator netmgr descriptor，并处理网络管理消息；身份依赖 socket peer name，不应只靠 fd number。
+- uevent.h 把 NETLINK_KOBJECT_UEVENT 请求转换成 App 侧 Unix socket，向 Guest 注入 power_supply 等内核 uevent 格式；Host 不提供服务时回退到 engine 原来的模拟行为。
+- 这些文件是项目自己的 syscall / ioctl / protocol compatibility 代码；Binder object safety fix 只覆盖它识别的 transaction object pattern，仍需配合 binderfuzz 和实际 daemon protocol 做验证。
+
+### 18.3 Project A / Windows 10 Mobile ADSS：静态逆向协议 + GLES command translation
+
+已阅读 native/guestshim/adss.h、adss_br.h、adss_gl.h、adss_gl_core.h、adss_gl2.h、adss_gl2_tab.h、adss_gl_rc.h。
+
+**adss.h：**
+
+- 为 Windows 10 Mobile “Project A” Android 4.4 ArcadiaArm firmware 模拟 Microsoft ADSS bus driver 与 system proxy。
+- 从 services.odex/framework2.odex/libandroid_runtime 逆向出 /dev/adss open/ioctl 的 register server/connect/wait client/zygote about-to-fork 语义。
+- Host helper thread 在同一 Guest process 内充当 Windows system proxy，模拟 RAT control v2 与 channel negotiation。
+- 不依赖 Windows kernel/Hyper-V，也没有实际 ADSS kernel driver；是 Linux process 内部的用户态 IPC emulation。
+
+**adss_gl.h / adss_gl_core.h：**
+
+- 逆向 libOpenglSystemCommonHyperv.so 中 AdssOglClient 和 lib_renderControl_enc.so 的 command buffer protocol。
+- Guest 创建共享 section/memfd、注册 handle、写入 command ring；Host thread 读取 ring 并回答 renderControl command。
+- 原始实现先解决 SurfaceFlinger/EGL 初始化、EGL config/version/string、framebuffer parameter；源码注释明确当时 GL commands 被消费并丢弃，“Nothing is drawn yet”。
+- epoll 的 EPOLLPRI 语义用 private pipe 转换，因为普通 socket 不产生该事件；ioctl wake/clear signal 由 shim 模拟。
+
+**adss_gl2.h / adss_gl2_tab.h：**
+
+- adss_gl2_tab.h 是生成表，标注由 tools/gen-gl2-xlate.py 从固件 libGLESv2_enc.so 与 native/glbridge/g_api.h 生成，覆盖 208 个 emugl opcodes（2048..2255）。
+- adss_gl2.h 解析 firmware payload schema，重新编码成现有 Open GL bridge command；shader source、client-side vertex arrays、element draws、部分 query 等由手写特殊逻辑处理。
+- 这不是从 Windows/ANGLE/Vulkan 源码 fork 的 GLES implementation，而是对特定固件私有 command protocol 的 translator。
+
+**adss_gl_rc.h：**
+
+- 试图把 renderControl surface/buffer 分配与 native/glbridge GLES renderer 连接：Guest/Host buffer registry、memfd backing、frame readback、CPU framebuffer present。
+- 文件头明确标记“Not verified: nothing here ran on a device”。因此目前只能视为未完成的设计/实验代码，不能称为已实现的 Project A GPU 加速。
+- ZeroDroid 可研究它的 private command protocol reverse engineering 和 GL bridge reuse，但必须重写为真实 VM shared memory / virtio-gpu / Vulkan backend 的设备模型。
+
+### 18.4 adss_gl2_tab.h 的来源与许可证核验要求
+
+生成文件注释说明输入为固件私有 libGLESv2_enc.so 和项目自有 GL bridge g_api.h；这意味着输入 encoder 本身是闭源固件二进制，不是公开上游源码。后续需要保存：
+- 目标固件版本/Build fingerprint；
+- encoder ELF SHA-256；
+- gen-gl2-xlate.py commit/hash；
+- bridge g_api.h hash；
+- 生成文件与输入版本的对应关系。
+不要把“生成的 header 是文本源码”误认为它的 opcode/schema 来源也是开源的。
+
+### 18.5 Broadcom BCM2153x V3D software execution engine
+
+已阅读 native/bcmgpu/bcmgpu.h 与 native/bcmgpu/v3demu_core.h。
+
+- bcmgpu.h 通过 aemushim.c 的 open/openat/ioctl/close hook 模拟 Broadcom BCM2153x 的 /dev/gememalloc、/dev/v3d、/dev/cache-ops。
+- gememalloc 使用一个跨进程共享的普通文件作为物理内存池，物理地址映射为固定 base + file offset；池头保存共享 allocator metadata 与 spinlock，buffer handle fd 可让 app/SurfaceFlinger 映射同一页。
+- /dev/v3d ioctl 收到 bin list/render list 和 physical addresses 后，直接调用 v3demu_core.h 软件执行。
+- v3demu_core.h 是 1,506 行纯计算 V3D/QPU emulator：解析 tile binning / tile rendering control lists，decode QPU fragment programs 为 vector micro-ops，执行 texture/TMU/TLB、triangle edge rasterization、tile clear/load/store、RGBA/RGB565、blend/dither/YUV→RGB 等。
+- 源码注释说明它不是按 firmware shader checksum 做特判，而是执行指令/命令语义；但支持范围有明确简化：没有 depth/stencil、MSAA、culling、部分 T/LT format 以 raster storage 表示、QPU condition flags 不完整等。
+- 这属于项目自有的 Broadcom V3D software device emulator；其指令语义来源于公开 Broadcom V3D 文档和 firmware command-list reverse engineering（本次读到的文件未给出一个直接 fork 的完整上游仓库）。需继续核验 QPU ISA version 与目标 BCM2153x firmware 真实实现的对应关系。
+- 可作为 ZeroDroid 的软件设备模型研究案例，但它只覆盖特定旧 Broadcom GPU command subset，不是通用 Android GPU virtualization。
+
+### 18.6 sfv3d：给旧 SurfaceFlinger 二进制插入软件 V3D composer
+
+已阅读 native/sfv3d/v3dsoft.c、corner_table.h。
+
+- 目标是 Samsung GT-S5302 / BCM21553 类 Android 2.3 固件，其 SurfaceFlinger 通过 V3D_Compose_Impl::TextureCompose 直接提交 /dev/v3d，缺设备时 Create() 返回 NULL 导致首帧 crash。
+- v3dsoft.c 是 freestanding Thumb/no-libc/no-FP 实现；tools/patch_sf_v3d.py 将其函数体注入 firmware libsurfaceflinger.so 中 V3D calls 的位置。
+- 它读取 DisplayHardware/NativeBuffer/gralloc handle 的硬编码字段偏移，调用软件 rasterizer/texture compose 并输出 framebuffer。
+- 依赖精确 firmware binary layout；升级 SurfaceFlinger/libui 或 vendor private_handle_t 后，偏移可能失效。
+- 本质是 firmware-specific binary patch + software composition，不是可移植 HWC 或 GPU kernel driver。
+
+### 18.7 Revue / Logitech Google TV / Intel CE4100 shims
+
+已阅读 native/revue-shims/aegr_shim.c、libGLES_CM_stub.c、libclock_control_stub.c、libgdl_stub.c、libgma_stub.c、libismd_audio_stub.c、libismd_core_stub.c。
+
+- aegr_shim.c 为 glibc 2.7 的 Logitech Revue Intel CE4100 firmware 提供 bionic symbol compatibility：__errno/gettid/atexit、atomic helpers、pthread mutex symbol rename、operator new/delete、__page_size；它同时承接被 patch 的 DT_NEEDED names。
+- libGLES_CM_stub.c 提供 28 个 firmware 所需但软件 renderer 不导出的 GLES1 symbols，全部 no-op；并非 GLES1 implementation。
+- libclock_control_stub.c、libgdl_stub.c、libgma_stub.c、libismd_audio_stub.c、libismd_core_stub.c 是 Intel GDL/GMA/ISMD 硬件接口 stub；没有 /dev/gdl/ISMD hardware，许多调用一律返回 success，少数返回零化 EDID/audio capability。
+- 这些 stub 只能让 Revue firmware 部分服务通过加载/初始化阶段；它们不实现 HDMI plane、Intel media pipeline、audio DSP 或真实 hardware acceleration。
+- 这些模块属于特定 Logitech Revue firmware compatibility work，与主流 ARM Android GSI runtime 关联较低。
+
+### 18.8 其他小型兼容层
+
+**apwrap/apwrap.c + tramp.S**
+
+- 针对 Samsung Android 4.x AudioPolicyService 给出的 stream IDs 超过 AOSP 4.3 AUDIO_STREAM_CNT=10 的问题。
+- 包装 AOSP libaemu_apaosp.so 的 create_audio_policy，外部表扩展到 40 slots；大于 AOSP stream ID 映射到 MUSIC 或 drop，其他函数通过 40 个 ARM Thumb trampolines 转发真实 policy table。
+- 依赖目标 AOSP/Samsung audio_policy struct slots 与 ARM32 trampoline ABI；不是通用 audio policy service。
+
+**allocsvc/allocator_service.cpp**
+
+- 替代 Android 8.x HIDL IAllocator 2.0 service main：dlopen firmware interface/impl，通过 mangled getService/registerAsService 注册 firmware 自带 passthrough IAllocator。
+- 不是 allocator 实现；真实 gralloc 仍由 native/grallocwrap 或 Guest firmware 提供。手工触碰 sp<> / libc++ std::string 内存布局，需要按目标 libc++ ABI 验证。
+
+**hostjni/hostjni.c**
+
+- Host JNI 通过 dlsym 调 android_fdsan_set_error_level，并把进程全局 fdsan error level 设置为 DISABLED；注释称为解决 libglbridge freopen(stderr) 与 Android unique_fd ownership 冲突。
+- 同时把 guest process 继承的 RLIMIT_STACK 上限降至 8 MiB，避免 Android 6 bionic 对 stack bounds 的误判。
+- 这确实能绕过 fdsan abort，但全局禁用 fdsan 会隐藏真实 fd ownership/double-close 错误；比“relax fdsan”描述更宽。建议改为 WARN_ONCE，或只在目标 fd ownership 交接处修复，不要整个 VM process disable。
+- dhdrun.c 是 Issue #15 的开源 dhdrun 替代；slot.c 是 libdhdslot.so 的开源替代，用 JNI 接收 argv/env/log path 并启动 binderd/glserverd worker。
+
+**tscompat/tscompat.c**
+
+- 提供 VNDK 28 libhwbinder.so 在 Android 15+ VNDK 34 libcutils/libutils 不再导出的 thread_store_get/thread_store_set/androidSetThreadName。
+- 参考 AOSP Android 9 libcutils/threads.c 的 thread-local store 语义，使用 pthread key 和 spinlock；作为 vendor namespace 中 libhwbinder 的兼容依赖，不是完整 libcutils/libutils。
+
+### 18.9 本阶段结论
+
+- guestshim 和 xattrshim 是 syscall / preload / ABI compatibility layers，不能创建新的 kernel namespace、SELinux LSM 或虚拟硬件隔离。
+- ADSS、Broadcom V3D、Revue shims 都是针对特定旧固件的 reverse-engineered emulation；其中 Project A GPU 和部分 Revue hardware stub 明确尚未设备验证或仅返回成功。
+- bcmgpu/v3demu_core.h 是这一组中最接近完整软件设备模型的模块，但只覆盖特定 Broadcom V3D command/ISA subset。
+- apwrap、allocsvc、hostjni、tscompat 属于 loader/service/ABI glue，不应误认成完整 HAL/driver。
+
+## 19. 下一阶段剩余工作
+
+- [ ] 对 guestshim/aemushim.c、aemushim_x86.c 的完整 syscall filter/hook table 做逐系统调用对照；检查 raw syscall 是否有未覆盖的路径绕过。
+- [ ] 对 binderguard_core.h + binderfuzz + actual libbinderd_kk transaction trace 做协议状态机验证，确保只清除 foreign binder objects，不破坏 legit local object lifecycle。
+- [ ] 对 ADSS command ring、shared section、renderControl payload parser、GL2 opcode table 做 malformed command fuzz；特别检查 ring wrap、payload length、shared handle lifetime、multi-process buffer registry 和 fd reuse。
+- [ ] 对 adss_gl_rc.h 做独立实现/设备验证；当前源码注释明确未运行，不应计入已验证功能。
+- [ ] 对 bcmgpu/v3demu_core.h 的 QPU opcode coverage、firmware shader corpus、tile-list parser 边界和共享 allocator 跨进程同步做 differential testing。
+- [ ] 对 sfv3d patcher 记录 firmware binary SHA、每个 patch offset、原始函数反汇编和 patch postcondition；当前硬编码 struct offsets 必须有 build fingerprint gate。
+- [ ] 对 Revue stubs 列出每个导出符号、调用方、返回语义和是否会导致后续服务错误地认为硬件存在。
+- [ ] 对 hostjni 禁用 fdsan 的改动提出替代方案并测试 fd ownership；检查 Android 10–17 bionic fdsan API 行为。
+- [ ] 对所有小型 shims 建立 build-target → ELF → install path → process LD_PRELOAD / DT_NEEDED 的端到端映射。
