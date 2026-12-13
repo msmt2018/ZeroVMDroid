@@ -1,0 +1,46 @@
+--- a/guest/vulkan_enc/ResourceTracker.cpp
++++ b/guest/vulkan_enc/ResourceTracker.cpp
+@@ -4079,6 +4079,18 @@
+                                            const VkAllocationCallbacks* pAllocator,
+                                            VkImage* pImage) {
+     VkEncoder* enc = (VkEncoder*)context;
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++    const VkNativeBufferANDROID* native = vk_find_struct<VkNativeBufferANDROID>(pCreateInfo);
++    if (native) {
++        if (!native->handle) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++        auto* connection = threadingCallbacks.hostConnectionGetFunc
++                               ? threadingCallbacks.hostConnectionGetFunc() : nullptr;
++        if (!connection || !connection->grallocHelper()) return VK_ERROR_DEVICE_LOST;
++        if (!connection->grallocHelper()->getHostHandle(
++                reinterpret_cast<const native_handle_t*>(native->handle)))
++            return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++    }
++#endif
+ 
+     VkImageCreateInfo localCreateInfo = vk_make_orphan_copy(*pCreateInfo);
+     if (localCreateInfo.sharingMode != VK_SHARING_MODE_CONCURRENT) {
+--- a/guest/vulkan_enc/AndroidHardwareBuffer.cpp
++++ b/guest/vulkan_enc/AndroidHardwareBuffer.cpp
+@@ -66,6 +66,10 @@
+ VkResult getAndroidHardwareBufferPropertiesANDROID(
+     gfxstream::Gralloc* grallocHelper, const AHardwareBuffer* buffer,
+     VkAndroidHardwareBufferPropertiesANDROID* pProperties) {
++    // A buffer from a different allocator has no gfxstream format metadata.
++    const uint32_t colorBufferHandle = grallocHelper->getHostHandle(buffer);
++    if (!colorBufferHandle) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++
+     VkAndroidHardwareBufferFormatPropertiesANDROID* ahbFormatProps =
+         vk_find_struct<VkAndroidHardwareBufferFormatPropertiesANDROID>(pProperties);
+
+@@ -225,11 +229,6 @@
+
+         ahbFormatProps->suggestedXChromaOffset = VK_CHROMA_LOCATION_MIDPOINT;
+         ahbFormatProps->suggestedYChromaOffset = VK_CHROMA_LOCATION_MIDPOINT;
+-    }
+-
+-    uint32_t colorBufferHandle = grallocHelper->getHostHandle(buffer);
+-    if (!colorBufferHandle) {
+-        return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+     }
+
+     pProperties->allocationSize = grallocHelper->getAllocatedSize(buffer);
