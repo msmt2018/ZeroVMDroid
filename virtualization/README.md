@@ -11,6 +11,7 @@ The primary Linux-side implementation sources are in the complete ACK/GKI checko
 | Gunyah Linux UAPI/driver | `kernel/upstream/ack/common/drivers/virt/gunyah/`, `include/uapi/linux/gunyah.h` (if present) | Separate from Gunyah EL2 hypervisor |
 | Gunyah EL2 hypervisor | `virtualization/upstream/gunyah-hypervisor/` | ARM64 hypervisor source |
 | Gunyah Resource Manager | `virtualization/upstream/gunyah-resource-manager/` | Root-VM policy and lifecycle service |
+| Gunyah C Runtime | `virtualization/upstream/gunyah-c-runtime/` | Required runtime dependency for the Gunyah Resource Manager build |
 | AVF / pVM firmware / Microdroid userspace references | `virtualization/upstream/aosp-virtualization/` | AOSP userspace/firmware components; not a generic GSI VM guarantee |
 | GenieZone/GZVM | ACK/GKI kernel tree when present, plus device/OEM-provided sources | Do not invent a public source URL or map its UAPI onto KVM |
 
