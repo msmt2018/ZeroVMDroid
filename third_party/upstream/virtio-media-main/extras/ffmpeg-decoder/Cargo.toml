@@ -1,0 +1,17 @@
+[package]
+name = "virtio-media-ffmpeg-decoder"
+version = "0.0.8"
+edition = "2021"
+
+[dependencies]
+anyhow = "1.0"
+enumn = "0.1.12"
+libc = "0.2.155"
+log = "0.4.20"
+nix = { version = "0.31.2", features = ["event", "fs", "mman"] }
+thiserror = "1.0"
+virtio-media = { path = "../../device" }
+
+[build-dependencies]
+bindgen = "0.70.1"
+pkg-config = "0.3"
