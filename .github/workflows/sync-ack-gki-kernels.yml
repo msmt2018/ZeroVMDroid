@@ -67,8 +67,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p kernel/ack kernel/source-lock
-          repo init -u https://android.googlesource.com/kernel/manifest \
-            -b "${MANIFEST_BRANCH}" --no-clone-bundle
           cd kernel/ack
           repo init -u https://android.googlesource.com/kernel/manifest \
             -b "${MANIFEST_BRANCH}" --no-clone-bundle
@@ -99,8 +97,7 @@ jobs:
               echo "::error::Destination already exists: $destination"
               exit 1
             fi
-            git clone --filter=blob:none --no-checkout "$url" "$destination"
-            git -C "$destination" checkout --detach "$(git -C "$destination" symbolic-ref refs/remotes/origin/HEAD | sed 's@^refs/remotes/origin/@@')"
+            git clone --filter=blob:none "$url" "$destination"
             printf "%s\t%s\n" "$destination" "$(git -C "$destination" rev-parse HEAD)" >> kernel/source-lock/reference-revisions.txt
           }
           clone_source https://android.googlesource.com/kernel/configs kernel/references/kernel-configs
