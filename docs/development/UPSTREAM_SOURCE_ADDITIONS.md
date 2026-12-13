@@ -17,7 +17,7 @@ This document records the additional source trees requested for ZeroDroid. The i
 | `proot-master` | [proot-me/PRoot](https://github.com/proot-me/PRoot) | ptrace-based userspace path/syscall compatibility reference. It is not a VM or hardware isolation boundary. |
 | `RedMagicEMU-main` | [poohpiggy/RedMagicEMU](https://github.com/poohpiggy/RedMagicEMU) | Device-specific Android VM, Vulkan and media acceleration research. |
 | `virtio-media-main` | [chromeos/virtio-media](https://github.com/chromeos/virtio-media) | VirtIO media protocol, guest driver and host virtual-device reference for camera/codec/V4L2 classes. |
-| `waydroid-main` | [waydroid/waydroid](https://github.com/waydroid/waydroid) | Modern Android container lifecycle, namespace and integration reference. |
+| `waydroid-main` | [Waydroid/waydroid](https://github.com/Waydroid/waydroid) | Modern Android container lifecycle, namespace and integration reference. |
 | `go-x-arch` | [go.googlesource.com/arch](https://go.googlesource.com/arch) | Go architecture metadata and instruction encoders/decoders. Useful for binary/ISA inspection tooling; not a required VM execution engine. |
 | `xxhash` | [Cyan4973/xxHash](https://github.com/Cyan4973/xxHash) | Fast non-cryptographic content hashing for caches and integrity indexing. Never use as a cryptographic authenticity primitive. |
 | `opencl-icd-loader-headers` | [KhronosGroup/OpenCL-ICD-Loader](https://github.com/KhronosGroup/OpenCL-ICD-Loader) | OpenCL ICD loader source. |
@@ -29,7 +29,7 @@ This document records the additional source trees requested for ZeroDroid. The i
 The existing `angle` source entry is pinned to:
 
 ```text
-Repository: https://github.com/google/angle.git
+Repository: https://chromium.googlesource.com/angle/angle
 Revision:   a03f7cbe9746a577b50629b78f10505744a40291
 ```
 
@@ -48,7 +48,8 @@ The exact compiler target, generated sources and build dependencies must be take
 - **xxHash:** the supplied notice identifies the BSD 2-Clause license and copyright © 2012–2021 Yann Collet. Preserve the notice and disclaimer.
 - **OpenCL ICD Loader / OpenCL-Headers:** the supplied license text identifies Apache-2.0 and Khronos Group copyright. Include the license and required NOTICE/attribution material with redistributed source or binaries.
 - **Mbed TLS:** the supplied notice identifies a dual `Apache-2.0 OR GPL-2.0-or-later` license. Record the selected license for each distributed build; do not silently treat it as Apache-only.
-- **Anbox, Waydroid, PRoot and other imported projects:** license obligations are repository-specific. Import the original LICENSE/COPYING/NOTICE files unchanged and audit transitive dependencies before linking or redistributing.
+- **Waydroid:** its upstream repository identifies the project as GPL-3.0. Preserve its LICENSE and audit whether any integration or distribution creates a derivative-work obligation. The LineageOS-based Android images are separate artifacts with their own component-level licenses; do not label all guest images Apache-2.0.
+- **Anbox, PRoot and other imported projects:** license obligations are repository-specific. Import the original LICENSE/COPYING/NOTICE files unchanged and audit transitive dependencies before linking or redistributing.
 
 The supplied OpenCL and Mbed TLS license texts are retained as source evidence in the conversation attachments; they are not substitutes for the complete upstream license files in each imported repository.
 
@@ -76,3 +77,29 @@ name<TAB>clone-url<TAB>description[<TAB>revision[<TAB>sparse-path]]
 Each manifest row is handled by its own matrix job. The job clones only its assigned upstream, checks out the pinned revision when present, optionally uses sparse checkout for the requested subtree, materializes Git LFS objects, commits the source snapshot, pushes it to the target branch, and removes its temporary clone through an EXIT cleanup trap. The native Binder subtree uses sparse checkout to avoid storing a second full frameworks/native tree.
 
 A successful workflow run is required before treating these repositories as downloaded and present in `third_party/upstream`.
+
+
+## ZeroDroid technology stack alignment
+
+| Area | Technology/source | Role and boundary |
+|---|---|---|
+| Guest ROM | Waydroid source + separately selected LineageOS/GSI images | Waydroid is a Linux container implementation and a guest image/integration reference. It does not provide an independent Guest Kernel VM. ROM images are tracked and licensed separately from the Waydroid launcher. |
+| GPU acceleration | Android gfxstream, Mesa, ANGLE | gfxstream/Mesa provide graphics virtualization and driver reference code; ANGLE provides GL/GLES shader translation. Validate the actual renderer/backend and guest-host protocol pairing before integration. |
+| 32-bit compatibility | Native ZeroDroid CPU/ABI compatibility layer, with architecture metadata and decoder support | 32-bit guest execution must be an explicit CPU/ISA backend capability. Go `x/arch` supplies instruction encoders/decoders and architecture metadata for tooling; it is not a CPU emulator or VMM. |
+| Android app | Jetpack Compose Material 3, Hilt, Room | Compose Material 3 is the UI toolkit; Hilt provides dependency injection; Room persists app-side metadata, profiles, jobs and library indexes. These do not implement guest execution. |
+| Isolation / sandbox | Minijail, seccomp, namespaces, SELinux and capability checks | Defense-in-depth around host-side helpers and processes. Do not claim these provide pKVM isolation unless the actual platform backend proves it. |
+
+### QEMU policy
+
+QEMU is **not** ZeroDroid's production root engine. This project explicitly keeps its production execution core independent of QEMU/AEmulator reuse. QEMU may be used as an external differential-test/reference environment where useful, but must not become a runtime dependency or be embedded as the VM execution backend.
+
+A 32-bit guest capability is not achieved by adding the QEMU repository to the root of the stack. It requires an explicitly implemented and tested execution path (for example, a compatible hardware virtualization mode, or a separately engineered instruction translation/emulation backend), including ABI, exception, memory, interrupt, timer and device semantics. Go `x/arch` can assist disassembly/encoding tests but cannot supply those execution semantics.
+
+### Waydroid and LineageOS image licensing
+
+The Waydroid launcher repository is GPL-3.0 according to its upstream repository metadata and README. The Android image it obtains is a separate LineageOS-based image containing many components with different licenses and notices. Keep:
+- Waydroid source license and notices;
+- LineageOS manifest/build provenance;
+- per-component Android source licenses and NOTICE files;
+- proprietary vendor blobs and redistribution permissions;
+as separate records. Do not apply a blanket Apache-2.0 label to the entire image.
