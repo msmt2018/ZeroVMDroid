@@ -1,4 +1,4 @@
-name: Sync ACK/GKI kernel source trees
+name: Sync Host GKI and Guest Kernel sources
 
 on:
   workflow_dispatch:
@@ -8,27 +8,32 @@ on:
         required: true
         default: "common-android16-6.12"
         type: string
-      sync_reference_sources:
-        description: "Also sync kernel configs, Binder module and AVF reference sources"
-        required: true
-        default: true
-        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: ack-gki-source-sync-${{ inputs.manifest_branch }}
+  group: dual-kernel-source-sync-${{ inputs.manifest_branch }}
   cancel-in-progress: false
 
 jobs:
   sync:
-    name: Full ACK/GKI checkout — ${{ inputs.manifest_branch }}
+    name: Sync complete ${{ matrix.label }} source
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: host
+            label: Host GKI
+            root: host-gki
+          - role: guest
+            label: Guest Kernel
+            root: guest-kernel
     env:
       MANIFEST_BRANCH: ${{ inputs.manifest_branch }}
-      SYNC_REFERENCE_SOURCES: ${{ inputs.sync_reference_sources }}
+      SOURCE_ROOT: ${{ matrix.root }}
       GIT_TERMINAL_PROMPT: "0"
     steps:
       - name: Checkout ZeroVMDroid project
@@ -47,8 +52,6 @@ jobs:
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "${HOME}/bin/repo"
           chmod a+x "${HOME}/bin/repo"
           echo "${HOME}/bin" >> "${GITHUB_PATH}"
-          git config --global user.name "ZeroVMDroid Source Sync"
-          git config --global user.email "zerovmdroid-source-sync@users.noreply.github.com"
           repo --version
           git --version
 
@@ -62,78 +65,59 @@ jobs:
           }
           git ls-remote --exit-code https://android.googlesource.com/kernel/manifest "refs/heads/${MANIFEST_BRANCH}" >/dev/null
 
-      - name: Sync complete ACK/GKI manifest
+      - name: Initialize and sync full manifest checkout
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -p kernel/ack kernel/source-lock
-          cd kernel/ack
+          mkdir -p "${SOURCE_ROOT}"
+          cd "${SOURCE_ROOT}"
           repo init -u https://android.googlesource.com/kernel/manifest \
             -b "${MANIFEST_BRANCH}" --no-clone-bundle
-          repo sync -c --no-tags --no-clone-bundle -j4
-          repo manifest -r -o ../source-lock/repo-manifest.xml
-          repo forall -c 'printf "%s\t%s\n" "$REPO_PATH" "$(git rev-parse HEAD)"' \
-            | sort > ../source-lock/project-revisions.txt
-          printf "manifest_branch=%s\n" "${MANIFEST_BRANCH}" > ../source-lock/source.env
-          printf "synced_at_utc=%s\n" "$(date -u +%FT%TZ)" >> ../source-lock/source.env
-          printf "repo_version=%s\n" "$(repo --version | head -n1)" >> ../source-lock/source.env
-          printf "git_version=%s\n" "$(git --version)" >> ../source-lock/source.env
-          test -s ../source-lock/repo-manifest.xml
+          repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
+
+          repo manifest -r -o .zerovmdroid-manifest.xml
+          repo forall -c 'printf "%s\t%s\t%s\n" "$REPO_PATH" "$REPO_REMOTE" "$(git rev-parse HEAD)"' \
+            | sort > .zerovmdroid-project-revisions.tsv
+
+          {
+            printf "role=%s\n" "${{ matrix.role }}"
+            printf "manifest_branch=%s\n" "${MANIFEST_BRANCH}"
+            printf "synced_at_utc=%s\n" "$(date -u +%FT%TZ)"
+            printf "repo_version=%s\n" "$(repo --version | head -n1)"
+            printf "git_version=%s\n" "$(git --version)"
+            printf "project_count=%s\n" "$(wc -l < .zerovmdroid-project-revisions.tsv)"
+          } > .zerovmdroid-source-lock.env
+
+          test -s .zerovmdroid-manifest.xml
+          test -s .zerovmdroid-project-revisions.tsv
           test -d common
           test -d build/kernel
-          test -x tools/bazel || test -f tools/bazel
-          echo "Synced project count: $(wc -l < ../source-lock/project-revisions.txt)"
+          test -e tools/bazel
+          echo "Synced projects: $(wc -l < .zerovmdroid-project-revisions.tsv)"
 
-      - name: Sync kernel and virtualization reference sources
-        if: inputs.sync_reference_sources
+      - name: Verify source checkout and publish summary
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -p kernel/references
-          clone_source() {
-            local url="$1"
-            local destination="$2"
-            if [[ -e "$destination" ]]; then
-              echo "::error::Destination already exists: $destination"
-              exit 1
-            fi
-            git clone --filter=blob:none "$url" "$destination"
-            printf "%s\t%s\n" "$destination" "$(git -C "$destination" rev-parse HEAD)" >> kernel/source-lock/reference-revisions.txt
-          }
-          clone_source https://android.googlesource.com/kernel/configs kernel/references/kernel-configs
-          clone_source https://android.googlesource.com/kernel/common-modules/binder kernel/references/binder-module
-          clone_source https://android.googlesource.com/platform/packages/modules/Virtualization kernel/references/avf
-
-      - name: Verify Host and Guest build profiles
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          test -s kernel/host-gki/README.md
-          test -s kernel/guest-kernel/README.md
-          test -s kernel/source-lock/repo-manifest.xml
-          test -s kernel/source-lock/project-revisions.txt
+          test -d "${SOURCE_ROOT}/.repo"
+          test -d "${SOURCE_ROOT}/common"
+          test -d "${SOURCE_ROOT}/build/kernel"
           {
-            echo "## ACK/GKI source sync"
+            echo "## ${{ matrix.label }} source sync"
             echo
-            echo "- Manifest: `$MANIFEST_BRANCH`"
-            echo "- Projects: $(wc -l < kernel/source-lock/project-revisions.txt)"
-            echo "- Host profile: `kernel/host-gki`"
-            echo "- Guest profile: `kernel/guest-kernel`"
-            echo "- Full source checkout: `kernel/ack`"
-            echo
-            echo "Host and Guest use independent configs/output directories over this locked ACK source tree."
-          } >> "$GITHUB_STEP_SUMMARY"
+            echo "- Root directory: /${SOURCE_ROOT}/"
+            echo "- Manifest: ${MANIFEST_BRANCH}"
+            echo "- Projects: $(wc -l < "${SOURCE_ROOT}/.zerovmdroid-project-revisions.tsv")"
+            echo "- Repo metadata: /${SOURCE_ROOT}/.repo/"
+            echo "- Locked manifest: /${SOURCE_ROOT}/.zerovmdroid-manifest.xml"
+          } >> "${GITHUB_STEP_SUMMARY}"
 
-      - name: Upload complete kernel source workspace
+      - name: Upload complete root-level source tree
         uses: actions/upload-artifact@v4
         with:
-          name: zerovmdroid-ack-gki-${{ inputs.manifest_branch }}-${{ github.run_id }}
+          name: zerovmdroid-${{ matrix.root }}-${{ inputs.manifest_branch }}-${{ github.run_id }}
           path: |
-            kernel/ack/
-            kernel/host-gki/
-            kernel/guest-kernel/
-            kernel/references/
-            kernel/source-lock/
+            ${{ matrix.root }}/
           include-hidden-files: true
           compression-level: 0
           if-no-files-found: error
