@@ -1,0 +1,8 @@
+# Upstream source snapshot: libusb
+
+- Repository: https://github.com/libusb/libusb.git
+- Imported commit: 2958bdbadeb37a5476b104d3feab9fb48db7840e
+- Description: USB userspace library
+- Import method: full Git clone with recursive submodule checkout and Git LFS materialization
+- Storage: actual source files are materialized in this repository; Git metadata is not copied.
+- Refresh: run the Download and import upstream source trees workflow.
