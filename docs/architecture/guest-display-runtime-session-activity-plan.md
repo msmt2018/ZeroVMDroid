@@ -988,3 +988,8 @@ flowchart TD
 
 **最终验收标准：** 在支持的目标设备和明确的 Guest Profile 上，ZeroDroid 能够启动独立 Guest Kernel 与 Android Guest，接收 Guest 图形栈产生的真实帧，在 Host Activity 中持续显示 Android 开机动画和 Launcher，正确回传输入，并在 Activity 重建、截图、录制和后台切换时维持定义好的 VM Session 生命周期。
 
+
+
+## ANGLE 图形后端扩展
+
+ANGLE 集成的独立详细规格见 [`angle-graphics-backend-integration-plan.md`](angle-graphics-backend-integration-plan.md)。该扩展明确 Host ANGLE、Guest ANGLE 和 Remote GLES 的区别，并定义 ANGLE 与 VMM、Guest Virtual Display、Frame Transport、Capture 的接口边界。ANGLE 不替代原文档定义的 Software Framebuffer、Guest Display Device、SurfaceView 或 Snapshot/Recording 管线。
