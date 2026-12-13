@@ -743,3 +743,7 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 - [GSI Guest boot and ROM adaptation guide](docs/architecture/gsi-guest-boot-and-rom-adaptation-guide.md) — complete import/partition analysis pipeline, AVF permission boundaries, Guest boot milestones, versioned compatibility profiles, gralloc provenance and acceptance criteria.
 
 The repository currently has no root Android Gradle app/module configuration. The UI source is an initial code scaffold; Gradle integration, Navigation/ViewModel/StateFlow, SAF picker, analyzer and backend lifecycle wiring remain subsequent implementation tasks. The prototype must not be represented as a runnable VM app until those parts and a build/test pipeline are added.
+
+## ROM 与 Guest 虚拟化技术手册
+
+- [ROM 全分区解析、虚拟化适配与 Guest 启动工程手册](docs/architecture/rom-partition-virtualization-handbook.md)
