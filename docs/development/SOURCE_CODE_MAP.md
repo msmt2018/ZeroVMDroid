@@ -341,3 +341,11 @@ Guest 工件需记录来源、版本、SHA-256、构建参数、Kernel config、
 - 当前状态：PLANNED。该文档是架构和实施规划，不代表 Display Device、Renderer、Session Service 或 Guest Android 图形栈已经实现。
 - 建议模块：`core:graphics`、`core:capture`、`native:display`、`test:graphics`、`test:display`、`test:capture`。新增前先核对 Gradle settings 和现有模块，避免重复模块。
 - 关联主计划：先完成 Guest Kernel/VMM 和基础虚拟设备，再按 D0→D7 顺序实现显示链；GPU 加速和 Runtime Snapshot 不作为第一阶段前置条件。
+
+
+## ANGLE 图形引擎集成
+
+- `docs/architecture/angle-graphics-backend-integration-plan.md`：ANGLE Host/Guest/Remote GLES 三种部署位置、Host EGL/GLES Renderer、Guest↔Host Graphics Transport、虚拟 GPU 命令协议、SurfaceView、Fence、实时帧同步、截图/录像/转发、GN/Ninja 构建、许可证与安全隔离、A0–A9 实施验收。
+- ANGLE 上游已在 `sources/upstream-repositories.tsv` 中登记；不重复添加。仍需核验 commit、DEPS 闭包和实际构建状态。
+- ANGLE 是 GLES/EGL 转换/执行层，不替代 VMM、Guest Kernel 驱动、VirtIO 显示设备、帧传输协议或 Capture Engine。
+- 建议模块：`core:graphics-api`、`core:graphics-angle`、`core:graphics-transport`、`native/graphics/angle`、`native/graphics/transport`。新增前检查现有模块和 CMake/Gradle 结构。
