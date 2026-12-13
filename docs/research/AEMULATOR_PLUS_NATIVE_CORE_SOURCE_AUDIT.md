@@ -785,3 +785,134 @@ native/guest64/build.sh 逐 tag 进入对应目录，使用 NDK clang 静态构�
 - [ ] 对 28 gatekeeper_default.c、30 omxstore_host.c、34 sound_trigger_stub.c、34 soundtrigger_host.c 做逐文件审计。
 - [ ] 对 37 hwservicemanager.c 52 KB 源码与 hwsm_host_test.c 做逐方法、VINTF、manifest、service registration、death callback、lazy start 和 SELinux 权限核验。
 - [ ] 对所有版本的 seccomp filter BPF 长度、syscall allow/trap/deny 列表和 SIGSYS handler 参数做自动化导出与对照测试。
+
+
+---
+
+## 16. 第七阶段：Audio / Sensors / Camera HAL generations / HWC display stack
+
+### 16.1 Audio HAL：旧 32-bit 与 Android 11 LP64 两条独立 ABI 实现
+
+已阅读：native/audiohal/audio_hal.c、audio_hal_v2.c、aemu_audio_abi.h、build.sh、build-zig.sh、tests/abi-check.c、tests/abi-smoke.c、tests/v2-host-smoke.c。
+
+**Android 4.2–4.4 的 audio_hal.c**
+
+- 手写 AOSP KitKat audio HAL 结构布局，不依赖 Android headers；针对 HTC AudioFlinger 与 AOSP AudioFlinger 结构差异作了说明和适配。
+- 输出 PCM16 stereo 48 kHz 到 /dev/eac FIFO，由 Host AudioOut/AudioTrack 播放。
+- 输入从 /dev/aemu_mic Unix socket 接收 Host AudioRecord 采集的 PCM；无 Host reader 时按实时节奏返回静音，避免 Guest recording stream 卡死或空转。
+- 只支持明确的一组格式/采样率/声道组合；音量、master volume、master mute 等部分接口返回 ENOSYS，offload/direct output 不支持。
+- 文件包含 Android 4.2/4.3/4.4 的条件 ABI 分支；不是一个适用于所有 Android 4.x vendor 的通用 HAL。
+
+**Android 11 LP64 的 audio_hal_v2.c**
+
+- 依赖 aemu_audio_abi.h 中自定义的 LP64 ABI declarations，头文件注释称其与 AOSP android11-release 的 hardware/libhardware/audio.h/system/media audio headers 对照。
+- tests/abi-check.c 编译本地 ABI 与真实 AOSP headers 两次，比较 sizeof、offsetof、常量；这是比手写后直接运行更可靠的 ABI 检查。
+- 输出 PCM16/stereo/48 kHz 到 /dev/eac；输入 PCM16 mono/stereo 通过 /dev/aemu_mic 与 /dev/aemu_mic_ctl。
+- 使用 CLOCK_MONOTONIC 绝对 deadline 控制 pacing，减少 drift；FIFO 写满最多等待约 20 ms 后丢帧，麦克风没有数据时补静音；standby 会重置 clock。
+- 头文件和实现把私有状态放在公开 stream struct 之后，并将未支持的 optional slots 留 NULL，避免 AudioFlinger 把后续版本结构字段误认为有效函数指针。
+- host smoke test dlopen glibc build，检查模块、ABI slots、PCM FIFO、pacing、mic path 和错误接口；另有 32-bit ARM runner 测试。仍需在目标 Guest bionic 和真实 audio service 上测试。
+
+**来源与限制**
+
+- 结构布局和常量来自 AOSP android11-release headers；音频桥、FIFO transport、pacing、静音 fallback 和适配代码是 AEmulator 自己实现。
+- build scripts 用 Zig/NDK 和临时 stub libraries 构造 DT_NEEDED / undefined symbols；必须在最终 APK assets 检查没有把空 stub .so 当成运行库。
+- 这只是 PCM transport HAL，不是完整 Android Audio HAL 7/ AIDL Audio Core 实现，也没有 DSP、低功耗音频、hardware effects、offload、MMAP/AAudio 等完整能力。
+
+### 16.2 Sensors HAL：独立编写的 ARM32 legacy poll-device ABI
+
+已阅读：native/sensorhal/README.md、sensors_hal.c、build.sh、tests/smoke.c、tests/run.sh。
+
+- 面向 Android 2.3–7.1 标准 legacy sensors poll-device ABI 0.1，源码注释标明 AEmulator Sunset 自行实现，非 OEM driver fork。
+- Host 提供 accelerometer、magnetic field、gyroscope；HAL 仅公布 Host 真正存在的传感器，不虚构缺失设备。
+- 通过 /dev/aemu_sensors transport 获取 samples，保留自然设备坐标轴、原始 monotonic nanosecond timestamps 和 accuracy；Host registration demand-driven，最多 50 Hz，VM offscreen 时暂停。
+- 额外支持手动旋转屏幕模式：关闭 Host sensor bridge 时只提供一个 synthetic accelerometer，四个自然方向使用静止重力向量；不提供 synthetic gyro/magnetometer。
+- README 引用 AOSP Gingerbread/KitKat sensors.h 与 Nougat SensorDevice.cpp 作为 ABI 参考，声明 GPL-3.0；ABI 描述是参考而不是导入 AOSP 源码。
+- host test 覆盖 transport/lifecycle，并有 ARM32 sizes/offsets compile-time checks；README 明确要求 device/ROM testing，因为 vendor frameworks 可能有非标准 ABI。
+- 这是 Host sensor passthrough / orientation adapter，不是虚拟 IIO 设备或 Guest Kernel sensor driver。
+
+### 16.3 Camera HAL1 / Camera HAL3：固定帧 legacy bridge 与真实 Host Camera2 passthrough 并存
+
+已阅读：
+
+- native/camerahal/README.md、abi.h、transport.h、camera_hal.c
+- native/camerahal-n64/README.md、camera_hal.c、camera_hal3.c、camera_hal3_host.c、camera_tags_aosp.h
+- native/camerahal-legacy/camera_hal_cs.cpp、camera_hal_gb.cpp、camera_hal_hc.cpp、fetch-headers.py、host_client.c、host_client.h
+- native/camerahal-aidl/camera_aidl_service.c、host_core_a.h、host_core_b.h、sync-core.sh、README.md
+
+**旧 Camera HAL1 / API 1–4**
+
+- camerahal/camera_hal.c 是 AEmulator 自有 HAL1 module，使用 CAM1/CAM2 HostCameraBridge Unix socket transport。
+- 早期固定 640x480 NV21 preview，Host 回传 JPEG still image；Guest 负责 gralloc/render/callback/EXIF orientation。
+- 2026-10 后增加 video recording：六个 shared-memory slots，NV21 转 I420，release_recording_frame 释放 slot；全部 slot 占用时 drop frame。
+- 2026-12 的 CAM2 passthrough 扩展让 Host 返回实际相机参数、支持应用请求的分辨率/FPS/zoom/flash/focus/exposure 等；仍受 machine camera spec 限制。
+- 只有用户开启 Host camera 设置、授予运行时权限且 VM Activity resumed 才能实际打开 Host camera；后台/VM stop/boot failure 会关闭 session/socket。
+- camerahal-legacy 的三份 C++ 实现分别面向 Cupcake/Donut API 1.0、早期 1.1 和 Android 1.5/1.6 API 2；使用对应 CyanogenMod frameworks/base 历史 headers，由 fetch-headers.py 追溯下载；通过 host_client.c 复用 HostCameraBridge。
+- 这不是从 Sony/Samsung camera vendor driver 复制而来；但旧 CameraHardwareInterface ABI 和头文件来源需要随 fetch-headers.py 的 tag 固定并校验。
+
+**Camera HAL1/3 适配的 N64 固件**
+
+- camerahal-n64/camera_hal.c 面向 Android 4.0–7.x Camera device API 1.0；Guest 连接 /dev/socket/aemu_cam，Host 发送 RGBA/NV21/JPEG 帧；代码明确不支持 video recording、torch/flash 等能力。
+- camerahal-n64/camera_hal3.c 面向 Android 12+ Camera HAL 3.3，固定 640x480 host frame，经 Guest metadata/stream buffers 返回；IMPLEMENTATION_DEFINED→RGBA8888、YCbCr_420_888→NV21、BLOB→JPEG，其他尺寸 nearest-point scale；worker 按序处理 capture requests，metadata 通过 libcamera_metadata.so 创建。
+- camerahal-n64/camera_hal3_host.c 是 Host passthrough Camera HAL 3.2/3.3/3.4；使用 CAM2 transport，读取 Host Camera2 characteristics 并应用 machine camera spec，支持应用配置的流尺寸（列举到 4K）、FPS、zoom、flash、focus、exposure、真实 autofocus 和 JPEG still capture。
+- camera_tags_aosp.h 是生成/摘取的 Android 8.1 camera_metadata tag constants；源码注释说明后续 release 主要追加 tags，但仍需对目标 Android API tag set/hash 做核对。
+- camerahal-aidl 是 Android 13+ AIDL camera provider/device service；上一阶段已确认其 Parcel/Binder service 是自有实现，host core 由 camera_hal3_host.c 的内容同步生成，不是独立 camera stack。
+
+**风险与验证要求**
+
+- CAM1/CAM2 协议含 length、dimensions、JPEG payload、timestamp 和多帧/多 slot；需要对 max frame size、整数溢出、短读、半关闭、客户端并发、release_frame double-free、VM pause/stop race 做 fuzz 和 stress。
+- HAL1/HAL3 metadata 中的 available sizes、FPS ranges、3A states 和 vendor tags 必须与 Host 实际 camera capabilities 一致，不能只返回“converged”就宣称所有 3A 功能真实可用。
+- 真实 Host camera permission 和 lifecycle 管理是应用层能力；Guest HAL 不应绕过用户授权。
+- 旧 camera HAL 头文件抓取脚本使用 branch/tag fallback；若 upstream refs 变化，需保存每个 header 的 commit SHA 与 license。
+- N64 HAL3 fixed frame path 与 host passthrough path 是不同模式，不能将其 capability 混为一谈。
+
+### 16.4 HWC1 software overlay / HWC2 vendor adapter / AOSP HWC2-on-1
+
+已阅读：
+
+- native/hwchal/hwc.c、layers.h、build.sh、build-zig.sh、build-zig64.sh、test_layers.c
+- native/hwcomposer/hwcomposer.c、build-zig.sh
+- native/composer32/README.md、Android.bp、composer_service.cpp、composer_impl.cpp、build.sh、build-zig.sh
+
+**hwchal/hwc.c：HWC1.2 framebuffer composer**
+
+- Guest EGL/GLES 走软件 renderer 时，纯 RGBA copy/blend layer 且无 scaling/rotation 可被识别为 overlay；用 NEON 在 Guest 侧 blend，减少 SurfaceFlinger GLES 全屏合成成本。
+- 其他 layer 和其下方 layer 留给 SurfaceFlinger 合成到 framebuffer target；最终 frame 通过 /dev/graphics/fb0 供 app 的 screen view 显示。
+- 当 GLES bridge 为 SurfaceFlinger 提供 Host GPU context 时，HWC 可以将所有 layer 留给 SurfaceFlinger，Host 直接显示 Host GPU buffer，不在 Guest 逐像素合成。
+- buffer 尺寸/格式从 grallocwrap/note.h 自定义 metadata 读取；依赖对应 gralloc note 和 GL bridge common structures。
+- 有 32/64-bit builds；32-bit Guest 下 vendor composer service 可能由 QEMU ARM path 执行，使用 vendor/lib/hw 的对应 ABI。
+- 它不是 GPU virtual device；是 Guest display composition HAL 和 framebuffer/Host surface integration。
+
+**hwcomposer/hwcomposer.c：HWC2 adapter 对特定 MediaTek HWC3 调用约定的兼容**
+
+- 文件开头记录了真实 guest log 发现的 MediaTek HWC3 adapter 行为：不调用标准 HWC2 CREATE_LAYER / SET_CLIENT_TARGET descriptors，而通过 getFunction() 请求 vendor descriptors 79/81/85/86。
+- 实现 createLayer、setClientTargetSlotCount、setClientTarget、setExpectedPresentTime 等 vendor function slots。
+- 还修复 HWC2 output array API 与 MediaTek adapter 的 std::vector ABI 不一致：getDisplayConfigs / getChangedCompositionTypes / getReleaseFences 等入口按 libc++ vector 的 begin/end/end_cap 布局写回。
+- 增加对 NULL output pointers、错误 device pointer 的防御；源码记录多个 SurfaceFlinger blank screen / Scudo abort / SIGSEGV 故障和对应修复。
+- 支持一个 display/config、software vsync、framebuffer presentation；不是通用 HWC2/HWC3 实现，vector ABI 兼容代码高度依赖目标 MediaTek adapter 的确切 libc++ ABI。
+- 应对 vector layout 的手写实现做 Android 版本、libc++ ABI 和 allocator ownership 检查；跨 allocator free / 错误对象类型会导致堆损坏。
+
+**composer32：AOSP HWC2-on-1 passthrough 适配层**
+
+- README 指明它面向 Android 13 / kernel tag 33 的 32-bit-only Qualcomm Wear OS 4 固件；该固件没有可运行的标准 composer service，OEM SDM composer 需要真实显示硬件。
+- composer_impl.cpp 的 HIDL_FETCH_IComposer 调用 AOSP HwcLoader::load()，通过 HWC2On1Adapter 把 native/hwchal 的 HWC1 device 包装成 HWC2.1 IComposer。
+- README 将 composer_impl.cpp 对应到 AOSP hardware/interfaces/graphics/composer/2.1/default/passthrough.cpp；Android.bp 在 AOSP android-13 tree 编译。
+- composer_service.cpp 是项目自写 service main，用 dlopen/dlsym/mangled names 调用 HIDL interface registerAsService；为处理 firmware HIDL library -fno-rtti 不导出 type_info，手工导出三个 RTTI type_info symbols；还预加载 libfmq 并转发 EventFlag create/delete。
+- README 明确最初“未编译或运行”，后续修复记录也不能代替当前设备实测。此模块仅为 HWC1→HWC2 compatibility adapter，不是 AOSP HWC2 implementation 的完整 fork，也不实现真正 display controller。
+
+### 16.5 本阶段总体判断
+
+- Audio / Sensor / Camera 的主要职责是把 Host 设备能力桥接到 Guest framework；Guest 看到的是 HAL device/API，但底层数据仍来自 Host。
+- Camera HAL1/3 有多个代际、固定帧和 host passthrough 模式；必须按 Guest Android API 与 camera service ABI 精确选择，不能共用一个 binary 或假设 vendor ABI 统一。
+- HWC1/HWC2/HWC3 adapter 的关键是 buffer handle、format/stride、acquire/release fence、composition type 和 libc++ ABI；这比单纯“能显示一张图”更重要。
+- ZeroDroid 真正 Guest Kernel VM 应把 display/GPU/Camera/Audio/Sensor 设备接口设计成明确的 virtual device 或 Host service boundary；不能把这些 native userspace HAL shim 当作 VM device model。
+
+## 17. 下一阶段剩余工作
+
+- [ ] 对 audio_hal.c 的所有 Android 4.2/4.3/4.4 conditional ABI branch 做 AOSP header diff；对 audio_hal_v2.c 的实际 bionic import 和 PCM pacing 做真机测试。
+- [ ] 对 sensor transport 的完整消息格式、Host sensor manager lifecycle、坐标变换、timestamp clock domain 和 offscreen pause/resume 做端到端验证。
+- [ ] 对 camerahal-n64/camera_hal3.c 与 camera_hal3_host.c 的 metadata tag table、stream configuration、buffer format、3A result 和 vendor tags 逐字段比对 AOSP Camera3 HAL 3.2/3.3/3.4。
+- [ ] 对 camerahal-legacy 的 CM1.0/1.1/1.5 headers 记录准确 commit，验证不同版本 C++ ABI 和 callback thread behavior。
+- [ ] 对 HostCameraBridge CAM1/CAM2 transport 加入 fuzz、并发、权限、帧长度、暂停/恢复和 VM stop race tests。
+- [ ] 对 hwcomposer MediaTek std::vector ABI 适配做不同 libc++ 版本的 binary layout 验证，并证明所有输出 vector 的内存由正确 allocator 管理。
+- [ ] 对 composer32 的 AOSP source revision、Android.bp dependency closure、RTTI objects 和 libfmq EventFlag ABI 进行 reproducible build / device test。
+- [ ] 审计最终 assets 中所有 Audio/Camera/HWC binaries 的 DT_NEEDED、SONAME、ELF class、ABI 和 build-id，防止临时 stub library 或错误架构二进制混入。
