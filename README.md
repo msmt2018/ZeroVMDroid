@@ -745,3 +745,8 @@ The repository currently has no root Android Gradle app/module configuration. Th
 ## ROM 与 Guest 虚拟化技术手册
 
 - [ROM 全分区解析、虚拟化适配与 Guest 启动工程手册](docs/architecture/rom-partition-virtualization-handbook.md)
+
+
+## ANGLE 图形引擎集成规划
+
+- [ANGLE + Guest Display 图形后端完整架构与实施计划](docs/architecture/angle-graphics-backend-integration-plan.md)
