@@ -13,7 +13,7 @@
 - 当前 Android 源码入口只有 `app/src/main/java/com/zerovmdroid/ui/ZeroVMDroidApp.kt`。
 - 已有架构文档：`docs/architecture/dual-engine-implementation-blueprint.md`、`non-root-runtime-backends.md`、`gsi-guest-boot-and-rom-adaptation-guide.md`。
 - 已有图形分析报告：`docs/merged_android.hardware.graphics.mapper@3.0-impl.minigbm.so_report.md`。
-- 上游清单：`sources/upstream-repositories.tsv`，本次更新后为 54 个仓库（以清单实际行数为准）。
+- 上游清单：`sources/upstream-repositories.tsv`，本次更新后为 73 个仓库（以清单实际行数为准）。
 - 上游源码已存在部分导入目录；不能仅凭目录存在就认定每个仓库完整、可构建或已集成。
 - `.github/workflows/import-upstream-sources.yml` 使用动态矩阵，每个变更的 manifest 条目独立 Job，最大并发 10；普通 push 只导入相对父提交发生变化的条目，手动触发则导入完整清单。Job 内完成克隆、固定 revision checkout、递归 submodule / Git LFS materialization、快照提交与临时目录清理。仍需以 Actions 实际运行结果验证导入成功。
 
