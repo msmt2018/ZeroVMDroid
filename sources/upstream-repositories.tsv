@@ -21,7 +21,7 @@ mesa	https://gitlab.freedesktop.org/mesa/mesa.git	Mesa graphics stack
 swiftshader	https://github.com/google/swiftshader.git	Software Vulkan implementation
 vulkan-headers	https://github.com/KhronosGroup/Vulkan-Headers.git	Vulkan API headers
 vulkan-loader	https://github.com/KhronosGroup/Vulkan-Loader.git	Vulkan loader
-angle	https://github.com/google/angle.git	ANGLE graphics translation layer
+angle	https://github.com/google/angle.git	ANGLE graphics translation layer; ESSL compiler source pinned for native image compiler research	a03f7cbe9746a577b50629b78f10505744a40291
 payload-dumper-go	https://github.com/ssut/payload-dumper-go.git	Android OTA payload extractor
 erofs-utils	https://github.com/erofs/erofs-utils.git	EROFS filesystem utilities
 magisk	https://github.com/topjohnwu/Magisk.git	Android boot and root management tooling
