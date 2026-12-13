@@ -54,7 +54,7 @@ jobs:
               if previous.returncode == 0:
                   for old_line in previous.stdout.splitlines():
                       if old_line and not old_line.startswith("#"):
-                          old_fields = old_line.split("\\t", 4)
+                          old_fields = old_line.split("\t", 4)
                           if old_fields and old_fields[0]:
                               previous_rows[old_fields[0]] = old_line
           repositories = []
