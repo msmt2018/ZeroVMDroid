@@ -1,0 +1,105 @@
+name: Build Host GKI and Guest Kernel with Kleaf
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful run ID of Sync virtualization and isolation sources
+        required: true
+        type: string
+      bazel_target:
+        description: Kleaf distribution target in the synced ACK tree
+        required: true
+        default: //common:kernel_aarch64_dist
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.role }} ARM64 kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: host-gki
+            config_doc: kernel/host-gki/kleaf/BUILD_CONFIG.md
+            output: out/host-gki
+          - role: guest-kernel
+            config_doc: kernel/guest-kernel/kleaf/BUILD_CONFIG.md
+            output: out/guest-kernel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+
+      - name: Download source bundle
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+          pattern: zerodroid-virtualization-sources-*
+          path: source-bundle
+          merge-multiple: true
+
+      - name: Verify source tree and target
+        shell: bash
+        env:
+          TARGET: ${{ inputs.bazel_target }}
+          OUTPUT: ${{ matrix.output }}
+        run: |
+          set -Eeuo pipefail
+          test -d source-bundle/kernel/upstream/ack/common
+          test -x source-bundle/kernel/upstream/ack/tools/bazel
+          test -s source-bundle/kernel/source-lock/virtualization-source-lock.env
+          cd source-bundle/kernel/upstream/ack
+          tools/bazel query "${TARGET}" --output=label
+          mkdir -p "${GITHUB_WORKSPACE}/${OUTPUT}"
+
+      - name: Build with Kleaf
+        shell: bash
+        env:
+          TARGET: ${{ inputs.bazel_target }}
+          OUTPUT: ${{ matrix.output }}
+          ROLE: ${{ matrix.role }}
+        run: |
+          set -Eeuo pipefail
+          cd source-bundle/kernel/upstream/ack
+          tools/bazel run "${TARGET}" -- --destdir="${GITHUB_WORKSPACE}/${OUTPUT}"
+          test -n "$(find "${GITHUB_WORKSPACE}/${OUTPUT}" -type f -print -quit)"
+          find "${GITHUB_WORKSPACE}/${OUTPUT}" -type f -print0 | sort -z | xargs -0 sha256sum > "${GITHUB_WORKSPACE}/${OUTPUT}/SHA256SUMS"
+
+      - name: Record build provenance
+        if: always()
+        shell: bash
+        env:
+          ROLE: ${{ matrix.role }}
+          TARGET: ${{ inputs.bazel_target }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "${{ matrix.output }}"
+          {
+            echo "role=${ROLE}"
+            echo "target=${TARGET}"
+            echo "source_run_id=${{ inputs.source_run_id }}"
+            echo "workflow_run_id=${GITHUB_RUN_ID}"
+            echo "commit=${GITHUB_SHA}"
+            echo "result=${{ job.status }}"
+            echo "built_at_utc=$(date -u +%FT%TZ)"
+          } > "${{ matrix.output }}/build-provenance.env"
+          cp "${{ matrix.config_doc }}" "${{ matrix.output }}/BUILD_CONFIG.md"
+
+      - name: Upload kernel distribution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerodroid-${{ matrix.role }}-arm64-${{ github.run_id }}
+          path: ${{ matrix.output }}/
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,137 @@
+name: Sync virtualization and isolation sources
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_manifest_branch:
+        description: ACK/GKI manifest branch
+        required: true
+        default: common-android16-6.12
+        type: string
+      aosp_branch:
+        description: AOSP branch used for AVF/pvmfw references
+        required: true
+        default: android16-release
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: virtualization-source-sync-${{ inputs.kernel_manifest_branch }}-${{ inputs.aosp_branch }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 1
+
+      - name: Install repo and tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y git curl python3 rsync zstd
+          mkdir -p "${HOME}/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "${HOME}/bin/repo"
+          chmod +x "${HOME}/bin/repo"
+          echo "${HOME}/bin" >> "${GITHUB_PATH}"
+
+      - name: Validate refs
+        shell: bash
+        env:
+          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch }}
+          AOSP_BRANCH: ${{ inputs.aosp_branch }}
+        run: |
+          set -Eeuo pipefail
+          [[ "${KERNEL_BRANCH}" =~ ^[A-Za-z0-9._/-]+$ ]]
+          [[ "${AOSP_BRANCH}" =~ ^[A-Za-z0-9._/-]+$ ]]
+          git ls-remote --exit-code https://android.googlesource.com/kernel/manifest "refs/heads/${KERNEL_BRANCH}" >/dev/null
+          git ls-remote --exit-code https://android.googlesource.com/platform/packages/modules/Virtualization "refs/heads/${AOSP_BRANCH}" >/dev/null
+
+      - name: Sync complete ACK/GKI kernel source
+        shell: bash
+        env:
+          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p kernel/upstream/ack
+          cd kernel/upstream/ack
+          repo init -u https://android.googlesource.com/kernel/manifest -b "${KERNEL_BRANCH}" --no-clone-bundle
+          repo sync -c --no-tags --no-clone-bundle --fail-fast -j4
+          repo manifest -r -o .zerodroid-manifest.xml
+          repo forall -c 'printf "%s\t%s\t%s\n" "$REPO_PATH" "$REPO_REMOTE" "$(git rev-parse HEAD)"' | sort > .zerodroid-revisions.tsv
+          test -s .zerodroid-manifest.xml
+          test -s .zerodroid-revisions.tsv
+          test -d common/arch/arm64
+          test -d common/drivers/iommu
+          test -d common/arch/arm64/kvm
+
+      - name: Clone full Gunyah hypervisor and resource manager sources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p virtualization/upstream
+          git clone --no-tags https://github.com/quic/gunyah-hypervisor.git virtualization/upstream/gunyah-hypervisor
+          git clone --no-tags https://github.com/quic/gunyah-resource-manager.git virtualization/upstream/gunyah-resource-manager
+          for d in virtualization/upstream/gunyah-hypervisor virtualization/upstream/gunyah-resource-manager; do
+            git -C "$d" rev-parse HEAD
+            test -s "$d/LICENSE"
+          done
+
+      - name: Clone AOSP AVF and pVM firmware source
+        shell: bash
+        env:
+          AOSP_BRANCH: ${{ inputs.aosp_branch }}
+        run: |
+          set -Eeuo pipefail
+          git clone --no-tags --branch "${AOSP_BRANCH}" https://android.googlesource.com/platform/packages/modules/Virtualization virtualization/upstream/aosp-virtualization
+          git -C virtualization/upstream/aosp-virtualization rev-parse HEAD
+          test -s virtualization/upstream/aosp-virtualization/README.md
+
+      - name: Generate source lock and audit isolation source coverage
+        shell: bash
+        env:
+          KERNEL_BRANCH: ${{ inputs.kernel_manifest_branch }}
+          AOSP_BRANCH: ${{ inputs.aosp_branch }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p kernel/source-lock virtualization/source-lock
+          {
+            echo "kernel_manifest_branch=${KERNEL_BRANCH}"
+            echo "kernel_manifest_commit=$(git -C kernel/upstream/ack rev-parse HEAD 2>/dev/null || true)"
+            echo "aosp_branch=${AOSP_BRANCH}"
+            echo "synced_at_utc=$(date -u +%FT%TZ)"
+            echo "ack_project_count=$(wc -l < kernel/upstream/ack/.zerodroid-revisions.tsv)"
+            echo "gunyah_hypervisor_commit=$(git -C virtualization/upstream/gunyah-hypervisor rev-parse HEAD)"
+            echo "gunyah_resource_manager_commit=$(git -C virtualization/upstream/gunyah-resource-manager rev-parse HEAD)"
+            echo "aosp_virtualization_commit=$(git -C virtualization/upstream/aosp-virtualization rev-parse HEAD)"
+          } | tee kernel/source-lock/virtualization-source-lock.env
+          cp kernel/upstream/ack/.zerodroid-manifest.xml kernel/source-lock/
+          cp kernel/upstream/ack/.zerodroid-revisions.tsv kernel/source-lock/
+          {
+            echo "## Source sync summary"
+            echo "- ACK/GKI: ${KERNEL_BRANCH}"
+            echo "- AOSP AVF/pvmfw: ${AOSP_BRANCH}"
+            echo "- KVM/Stage-2/VGIC/IOMMU/SMMU source: ACK/GKI kernel tree"
+            echo "- Gunyah hypervisor and RM: complete Git checkouts"
+            echo "- GenieZone kernel driver/UAPI: included only when present in selected ACK/GKI manifest; no substitute UAPI is generated"
+            echo "- Source lock: kernel/source-lock/virtualization-source-lock.env"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload complete source trees as root-layout artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zerodroid-virtualization-sources-${{ github.run_id }}
+          path: |
+            kernel/
+            virtualization/
+          include-hidden-files: true
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

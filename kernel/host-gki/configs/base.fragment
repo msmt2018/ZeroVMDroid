@@ -1,0 +1,7 @@
+# Host GKI config intent; symbols are audited against the selected ACK branch.
+# Do not force-enable unsupported platform features.
+CONFIG_KVM=y
+CONFIG_KVM_ARM_HOST=y
+CONFIG_IOMMU_SUPPORT=y
+CONFIG_ARM_SMMU=y
+CONFIG_ARM_SMMU_V3=y

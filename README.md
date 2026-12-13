@@ -9,13 +9,15 @@
 - [DroidVM 上游源码研究与边界说明](docs/research/DROIDVM_RESEARCH_NOTES.md)
 - [多 Hypervisor 后端架构与 ARM64 设备能力模型（KVM / Gunyah / GZVM / AVF）](docs/architecture/multi-hypervisor-backend-architecture.md)
 - [上游源码清单、许可证与克隆导入说明](docs/development/UPSTREAM_SOURCE_ADDITIONS.md)
+- [双内核、Hypervisor 隔离源码与 Kleaf 构建计划](docs/architecture/dual-kernel-hypervisor-isolation-build-plan.md)
+- [Hypervisor / Stage-2 / VGIC / IOMMU / SMMU 源码地图](virtualization/README.md)
 
 
 **面向 Android 手机端的免 Root Android 虚拟化与兼容运行时**
 
-> 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / AVF / crosvm，在设备支持时启用）。
+> 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / Gunyah / GZVM / AVF，在设备支持时启用）。
 
-ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。除设备已开放的原生虚拟化能力外，项目研究两种互补的免 Root 技术路线：路线一“用户态 Binder + 容器隔离”同时包含共享宿主内核容器与内置独立 Guest Kernel Runtime 两种执行形态；路线二是 QEMU TCG + 独立 Guest Kernel 的纯用户态系统模拟。独立 Guest Kernel 无论是否使用 QEMU，都必须具备真实 CPU 执行、Guest 内存、异常/中断和虚拟设备能力。两条路线的系统完整度、性能和隔离边界不同，不能混称为同一种虚拟机。项目不把利用系统漏洞提权或 Hook 宿主系统并绕过安全边界作为成立前提。
+ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。除设备已开放的原生虚拟化能力外，项目研究两种互补的免 Root 技术路线：路线一“用户态 Binder + 容器隔离”同时包含共享宿主内核容器与内置独立 Guest Kernel Runtime 两种执行形态；路线二不采用 QEMU/AEmulator；若研究纯用户态系统模拟，必须作为独立实验引擎实现 CPU 执行、Guest 内存、异常/中断和虚拟设备，且不得冒充 Hypervisor 级隔离。独立 Guest Kernel 必须由 ZeroDroid 自主 Native VMM/Hypervisor backend 执行，并具备 Guest 内存、异常/中断和虚拟设备能力。两条路线的系统完整度、性能和隔离边界不同，不能混称为同一种虚拟机。项目不把利用系统漏洞提权或 Hook 宿主系统并绕过安全边界作为成立前提。
 
 **本项目需要识别 GSI 内置的 AVF 用户空间栈，但不能把它与可独立工作的 Hypervisor 混为一谈。** 某些 Android 13+ AOSP 产品配置可以把 `com.android.virt` APEX、`virtualizationservice`、`crosvm`、`vm` 工具和 Microdroid 工件编入系统镜像；GSI 是否实际包含、启用并能运行这些组件，必须检查镜像内容与产品配置，不能只按 Android 版本推断。pKVM 则由匹配的 GKI/内核构建并在设备启动链的 EL2 阶段初始化；`pvmfw`、Bootloader 信任链、固件、CPU 虚拟化扩展和设备策略也参与其中。因此，system.img 中存在 AVF 用户空间组件，不代表它单独携带可在任意宿主上工作的 pKVM，也不代表 L1 Guest 自动拥有创建 L2 VM 的能力。
 
@@ -49,7 +51,7 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 4. **Guest 系统隔离**：将 Guest 文件系统、属性、进程视图、服务端点、网络配置和生命周期与宿主应用状态分开管理。
 5. **混合兼容**：对同架构代码优先原生执行；仅对不兼容 ABI、指令或系统接口采用翻译/代理。
 6. **可诊断**：每个 ROM 导入和启动阶段输出结构化能力报告、失败原因、资源占用和日志。
-7. **双路线免 Root 技术架构**：路线一为用户态 Binder + 容器隔离，包含 A1 共享宿主内核容器和 A2 内置独立 Guest Kernel Runtime；路线二为 QEMU TCG + 独立 Guest Kernel。A2 可接入 AVF/KVM 或非 QEMU 软件执行引擎；若没有硬件虚拟化，必须自行提供 CPU 模拟/DBT 与 SoftMMU，不能只靠 Binder 仿真启动内核。
+7. **双路线免 Root 技术架构**：路线一为用户态 Binder + 容器隔离，包含 A1 共享宿主内核容器和 A2 内置独立 Guest Kernel Runtime；路线二为自主软件执行实验引擎 + 独立 Guest Kernel，不复用 QEMU/AEmulator。若没有硬件虚拟化，必须自行提供 CPU 模拟/DBT 与 SoftMMU，不能只靠 Binder 仿真启动内核。
 
 ### 1.2 非目标与不可承诺事项
 
@@ -71,8 +73,8 @@ ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Andr
 | GKI | Android 内核分发架构 | 通用内核核心与模块接口体系 | 是一种内核构建/分发形态，不是 Hypervisor |
 | KVM | Host 内核虚拟化接口 | 在 CPU/平台支持时提供硬件辅助虚拟化 | 不是 Android GSI 的组成部分 |
 | pKVM | EL2 Hypervisor 能力 | 为受保护虚拟机提供更强隔离 | 不是普通应用可自行创建的用户态组件 |
-| AVF | Android 虚拟化框架 | `com.android.virt` APEX、VirtualizationService、API、crosvm、vm 工具及 Microdroid 支持组件 | 可作为系统镜像的一部分交付；是否存在/启用须检查产品构建 |
-| VMM（例如 crosvm） | Host 用户空间 | 创建 vCPU、分配内存、提供虚拟设备后端 | 否 |
+| AVF | Android 虚拟化框架 | `com.android.virt` APEX、VirtualizationService、API、vm 工具及平台组件及 Microdroid 支持组件 | 可作为系统镜像的一部分交付；是否存在/启用须检查产品构建 |
+| VMM（ZeroDroid Native VMM；AVF/crosvm 仅作为平台参考，不作为本项目生产运行时依赖） | Host 用户空间 | 创建 vCPU、分配内存、提供虚拟设备后端 | 否 |
 | User-space Container | Host 用户空间 | 复用宿主内核运行隔离/适配后的 Guest 用户态组件 | 否 |
 | Library Shimming | 进程 ABI 边界 | 为 Guest 进程提供兼容库、符号映射和调用代理 | 否 |
 
@@ -296,7 +298,7 @@ A2 的执行后端采用插件接口：
 
 - **硬件辅助插件**：设备真实支持且应用获准使用时接入 AVF/KVM。Shizuku Shell 授权不自动赋予 `/dev/kvm`、AVF 私有服务或 EL2 访问权限。
 - **内置非 QEMU 软件插件**：若不依赖 Host KVM/AVF，必须内置 CPU 模拟/DBT、SoftMMU、异常/中断、定时器和虚拟设备模型。可由项目自研或其他非 QEMU 引擎实现。
-- **QEMU TCG 插件**：可复用为纯软件执行后端，但它属于路线二的明确实现方案，必须如实标注依赖，不得将其称为“无 QEMU”。
+
 
 A2 与 A1 共用镜像解析、ROM 预处理、CoW、Guest Profile、设备桥接、日志和 UI；但 A2 的 Binder 是 Guest Kernel 内真实驱动，A1 的 Binder 则是用户态兼容/代理机制，二者不可混淆。
 
@@ -414,13 +416,13 @@ Run platform-supported protected VM test
 
 ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同一种虚拟化：
 
-| 维度 | Native AVF/KVM（设备支持时） | 路线一 A1：共享内核容器 | 路线一 A2：内置独立内核 | 路线二：QEMU TCG |
+| 维度 | Native AVF/KVM（设备支持时） | 路线一 A1：共享内核容器 | 路线一 A2：ZeroDroid Native VMM + Guest Kernel |
 |---|---|---|---|---|
 | 执行位置 | Host Kernel / 平台 AVF 服务 | Host App 进程，复用 Host Kernel | 内置 VMM/Guest Kernel Runtime | Host App native runtime，模拟 Guest CPU/设备 |
 | 权限 | 由设备公开 API 和系统授权决定；可选 Shizuku Shell 辅助 | 普通 App 沙箱 | 普通 App 沙箱；硬件加速插件另需平台授权 | 普通 App 沙箱；不要求 `/dev/kvm` |
 | CPU | 硬件辅助虚拟化 | Guest 用户态同架构原生执行 | AVF/KVM 或内置软件 CPU 模拟/DBT | TCG 动态翻译/解释执行 + SoftMMU |
 | Guest Kernel | 独立 Guest Kernel | 无独立 Guest Kernel，共享 Host Kernel | 独立 Guest Kernel | 独立 Guest Kernel |
-| 适用场景 | AVF/KVM 可用且权限、工件匹配 | 指定 Android 用户态程序/服务的兼容运行 | 不依赖 QEMU 的独立 Guest 系统运行 | 纯用户态软件模拟、完整 Guest 启动链 |
+| 适用场景 | AVF/KVM 可用且权限、工件匹配 | 指定 Android 用户态程序/服务的兼容运行 | 原生 Hypervisor 后端可用并满足 Guest contract |
 | 性能 | 通常优于软件模拟 | 通常较低额外 CPU 开销，但兼容层/服务代理有成本 | 取决于硬件加速或软件模拟；必须实测 | 通常明显低于硬件虚拟化，依负载和设备而变化 |
 | 关键限制 | Shell UID 2000 / Shizuku 不等于 Root，也不保证 AVF/KVM 管理权限 | 不能靠用户态 IPC 模拟补出 Guest Kernel、驱动和完整 HAL | 无硬件后端时必须实现完整 CPU/内存/设备模拟，Binder 仿真不够 | TCG 不提供宿主硬件加速；仍需匹配 Guest Kernel、ramdisk、vendor 和虚拟设备模型 |
 
@@ -439,7 +441,7 @@ ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同�
 2. Guest EL1/特权指令由模拟 CPU/虚拟机执行引擎处理，不是把特权指令“翻译成 EL0 指令”就能等价获得硬件 EL1/EL2。
 3. 不同 ISA 的 Guest 需要完整的指令语义、异常、内存模型、原子操作、MMU/TLB 和设备中断模拟。
 4. Guest 图形优先采用可维护的 virtio-gpu/gfxstream 或软件渲染方案；ANGLE 是 Host 图形 API 翻译层，不会自动把任意 Guest GPU 驱动变成可用的虚拟 GPU。
-5. 路线 B 明确采用 QEMU TCG 作为纯用户态 CPU/系统模拟候选；需验证 Android NDK 构建、目标 machine、VirtIO 设备、图形与存储后端。QEMU TCG 不依赖宿主 KVM，但性能和包体积必须实测。
+5. 不建设 QEMU/AEmulator 纯软件模拟路线；缺少可用 Hypervisor 时只提供镜像解析与受限用户态兼容能力，不宣称完整 VM。
 6. Engine B 的“全机型兼容”只代表不依赖硬件 KVM 的设计目标，不代表所有手机都能流畅启动完整 Android。必须根据 ISA、内存、图形和设备模型能力给出支持等级。
 
 ### 6.3 Compatibility / Analysis Mode：兼容与分析模式
@@ -456,15 +458,15 @@ ZeroVMDroid 将运行时分为两条互补路径，而不是把它们视为同�
 
 ### 6.6 免 Root 双路线实施说明
 
-项目的两种免 Root 方案已拆分为独立设计文档，包含 Binder 协议边界、PRoot/ptrace/seccomp/Hook 的适用限制、memfd/ashmem 差异、Guest 启动工件、QEMU TCG/SoftMMU、VirtIO、Shizuku Shell 授权边界、模块目录和分阶段验收：
+项目的两种免 Root 方案已拆分为独立设计文档，包含 Binder 协议边界、PRoot/ptrace/seccomp/Hook 的适用限制、memfd/ashmem 差异、Guest 启动工件、VirtIO、Shizuku Shell 授权边界、模块目录和分阶段验收：
 
-**[《免 Root 双路线技术方案：用户态 Binder 容器、内置独立内核与 QEMU TCG》](docs/architecture/non-root-runtime-backends.md)**
+**[《免 Root 双路线技术方案：用户态 Binder 容器与内置独立内核》](docs/architecture/non-root-runtime-backends.md)**
 
 核心选型：
 
 - **路线一 A1 — User-space Binder + Shared-kernel Container（无 QEMU）**：共享宿主 Linux Kernel，面向指定用户态程序/服务的兼容运行，不承诺原版完整 GSI 直接启动。
 - **路线一 A2 — Built-in Guest Kernel Runtime**：在产品内置独立 Guest Kernel 执行引擎，完成 vCPU、Guest memory、异常/中断、虚拟设备和完整 GSI 启动链；硬件加速可接 AVF/KVM，纯软件模式必须内置非 QEMU CPU 模拟/DBT 实现。
-- **路线二 — Pure User-space Backend（QEMU TCG + 独立 Guest Kernel）**：由 TCG 模拟 Guest CPU，通过 SoftMMU 和虚拟设备运行独立 Guest Kernel；适合纯软件完整系统启动研究，但性能、内存和图形成本更高。
+- **路线二 — 不提供通用纯软件 VM fallback**：无 Hypervisor/Host Service 时仅提供镜像分析与受限用户态兼容功能。
 - **Shizuku / ADB Shell**：仅作为用户授权的 Host 操作代理。Shell UID 不是 Root；不以系统漏洞提权、绕过 SELinux 或对宿主系统进程实施未授权 Hook 作为产品能力。
 - **Native AVF/KVM**：仍是设备确实支持且应用获准访问时的独立优先路径，不与上述两种免 Root 软件后端混为一谈。
 
@@ -664,7 +666,7 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 
 ### Phase 3 — Guest Boot & Virtual Devices
 
-- 路线一 A1 先完成共享内核用户态容器原型；路线一 A2 与路线二分别验证独立 Guest Kernel Runtime 接口和 CPU/VMM 后端；路线二集成 QEMU TCG，先完成串口启动和最小 VirtIO 设备；
+- 路线一 A1 先完成共享内核用户态容器原型；路线一 A2 验证独立 Guest Kernel Runtime 接口和 ZeroDroid Native VMM/Hypervisor backend；
 - 准备匹配 Guest Kernel、ramdisk 和 system image；
 - 完成存储、控制台、网络和基础输入输出；
 - 加入启动超时、崩溃恢复和日志采集。
@@ -735,7 +737,7 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 3. **完整 VM 必须有 Guest Kernel、启动链和虚拟设备；A1 用户态容器共享 Host Kernel，A2 和路线二运行独立 Guest Kernel。**
 4. **免 Root 是权限约束，不是绕过宿主安全机制的技术承诺。**
 5. **优先实现可验证的镜像解析、能力检测和 VM 后端；再扩展用户态兼容与指令转译。**
-6. **免 Root 技术路线一包含无 QEMU 共享内核容器 A1 与内置独立内核 A2；路线二为 QEMU TCG 独立内核。独立内核模式必须具备真实 CPU/VMM 执行层，不能以 Binder 模拟代替。所有路线均不得伪造宿主权限或虚拟化能力。**
+6. **免 Root 技术路线包含共享内核容器 A1 与 Native VMM + Guest Kernel A2。项目不集成 QEMU/AEmulator；无可用 Hypervisor 时降级为镜像分析/受限用户态兼容。独立内核模式必须具备真实 CPU/VMM 执行层，不能以 Binder 模拟代替。所有路线均不得伪造宿主权限或虚拟化能力。**
 
 
 ## Compose UI Prototype and GSI Adaptation Guide
