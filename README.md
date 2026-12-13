@@ -729,3 +729,11 @@ IMPORT → PROBE → EXTRACT → VERIFY → ANALYZE → PLAN → PREPARE → BOO
 4. **免 Root 是权限约束，不是绕过宿主安全机制的技术承诺。**
 5. **优先实现可验证的镜像解析、能力检测和 VM 后端；再扩展用户态兼容与指令转译。**
 6. **免 Root 技术路线一包含无 QEMU 共享内核容器 A1 与内置独立内核 A2；路线二为 QEMU TCG 独立内核。独立内核模式必须具备真实 CPU/VMM 执行层，不能以 Binder 模拟代替。所有路线均不得伪造宿主权限或虚拟化能力。**
+
+
+## Compose UI Prototype and GSI Adaptation Guide
+
+- [Jetpack Compose Material 3 VM UI prototype source](app/src/main/java/com/zerovmdroid/ui/ZeroVMDroidApp.kt) — initial screen scaffold for dashboard, ROM import, compatibility report, VM configuration, boot console and settings. UI actions are currently demonstration state only; this file is not yet wired to a Gradle Android application module or real VM backend.
+- [GSI Guest boot and ROM adaptation guide](docs/architecture/gsi-guest-boot-and-rom-adaptation-guide.md) — complete import/partition analysis pipeline, AVF permission boundaries, Guest boot milestones, versioned compatibility profiles, gralloc provenance and acceptance criteria.
+
+The repository currently has no root Android Gradle app/module configuration. The UI source is an initial code scaffold; Gradle integration, Navigation/ViewModel/StateFlow, SAF picker, analyzer and backend lifecycle wiring remain subsequent implementation tasks. The prototype must not be represented as a runnable VM app until those parts and a build/test pipeline are added.
