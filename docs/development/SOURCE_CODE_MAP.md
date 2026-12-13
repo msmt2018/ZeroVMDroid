@@ -349,3 +349,15 @@ Guest 工件需记录来源、版本、SHA-256、构建参数、Kernel config、
 - ANGLE 上游已在 `sources/upstream-repositories.tsv` 中登记；不重复添加。仍需核验 commit、DEPS 闭包和实际构建状态。
 - ANGLE 是 GLES/EGL 转换/执行层，不替代 VMM、Guest Kernel 驱动、VirtIO 显示设备、帧传输协议或 Capture Engine。
 - 建议模块：`core:graphics-api`、`core:graphics-angle`、`core:graphics-transport`、`native/graphics/angle`、`native/graphics/transport`。新增前检查现有模块和 CMake/Gradle 结构。
+
+
+## DroidVM 上游源码研究
+
+- 研究说明：docs/research/DROIDVM_RESEARCH_NOTES.md。
+- 固定源码：third_party/upstream/DroidVM-master/，由 .github/workflows/import-droidvm-research.yml 克隆上游主仓库、递归 submodule 并物化 Git LFS。
+- 固定 revision：5412389651e3077bbac2614c1f8ab269d2d97c4a。
+- 导入清单：sources/research-repositories.tsv。
+- 子模块 commit 清单：导入目录中的 UPSTREAM_SUBMODULES.txt。
+- 导入成功前，目标源码目录不能标记为已下载；工作流成功后仍只能标记为 RESEARCH_IMPORTED，不能标记为 ZeroDroid 已集成。
+- 研究重点：Gunyah、GenieZone、KVM、daemon 权限边界、VMM/VirtIO、磁盘 COW、网络、显示/输入、Guest-host 文件共享。
+- 上游同时包含 crosvm 与 QEMU 路线；ZeroDroid 生产核心不引入 QEMU。任何上游代码复用均需独立许可证审查和架构评审。
