@@ -714,3 +714,74 @@ hidlcompat.c：
 - [ ] 对 NPU / SoundTrigger stub 的 VINTF declaration、service_contexts、SELinux domain、interface hash/version 做设备启动验证。
 - [ ] 对 Keymaster / generic HIDL launcher 做 32-bit ARM ABI 自动测试：mangled symbol presence、std::string layout、ARM EABI 参数、返回值、libhidltransport/libhidlbase library location。
 - [ ] 继续审计 Audio HAL、Sensors HAL、Camera HAL 3、Composer/HWC、GNSS host GPS manager、Radio host command service 和其他未完成目录。
+
+
+---
+
+## 15. 第六阶段：Guest64 各 Android API 版本源码分叉审计
+
+### 15.1 版本目录不是一个统一源码模块
+
+通过固定提交的 recursive tree，对 native/guest64/21..37 逐目录列举。目录名代表 Android API / Guest runtime 代际，build.sh 注释映射如下：
+
+| 目录 | Guest Android 版本 | run64.c 字节数 | 行数 | blob SHA |
+|---|---|---:|---:|---|
+| 21 | Android 5.x | 129,219 | 2,288 | 8551b8e2638a1afd4cf7e99b6f1c8ca0e3c900ea |
+| 22 | Android 5.x | 131,741 | 2,341 | 75565db83885580cadea450444063eba3848e56d |
+| 23 | Android 6.0 | 136,371 | 2,413 | 4f57a0e293896acf6a30cbd51dc42551fca7fb65 |
+| 24 | Android 7.x | 134,756 | 2,393 | d505a2dbee5aea30df4fb9dd972fe12f863534a3 |
+| 25 | Android 7.x | 134,756 | 2,393 | d505a2dbee5aea30df4fb9dd972fe12f863534a3 |
+| 26 | Android 8.x | 135,999 | 2,390 | 524df0de29d00fd550f40ba7a3fdaee8b55cca45 |
+| 27 | Android 8.x | 139,279 | 2,451 | 1c6eddf715f0587f710e0b70f133844e53fd4763 |
+| 28 | Android 9 | 142,725 | 2,505 | 6f3f974b93954ece2c550dd4434a79a83b7f1382 |
+| 29 | Android 10 | 165,149 | 2,838 | 07e7c21a23aaadc6a3f25dcf0a9580dbd4be97ea |
+| 30 | Android 11 | 159,298 | 2,720 | 1a59e4410b8c5860b1d0cd10bdc96e641884a1ff |
+| 31 | Android 12 | 167,194 | 2,837 | 9b437ac19ff898214d20c077c3e1a3d47e6fb0e6 |
+| 32 | Android 12L? | — | — | 目录下没有文件 |
+| 33 | Android 13 | 170,831 | 2,900 | 5064cec0da81e0db47d532be2805533aa5c617c3 |
+| 34 | Android 14 | 181,299 | 3,057 | c04299cb922d0e62abec896521556953a00da861 |
+| 35 | Android 15 | 195,554 | 3,282 | 4ef6928ed53defdba6d6367ba093e480dfd03b3a |
+| 36 | Android 16 | 196,783 | 3,289 | 535ce3bfb77374e0a4f8e30287147ee2c6a946fb |
+| 37 | Android 17 | 213,959 | 3,544 | e2863bdf4228ffdeaaabe5759897d7445629cc79 |
+
+核验结论：
+
+- 目录 24 与 25 的 run64.c blob SHA 完全相同，不只是字节数相同。
+- 目录 32 没有任何文件，build.sh 的版本注释也没有把 32 列为实际 build tag。
+- 21–37 的 run64.c 不是一个文件的软链接或统一生成产物；它们是不同 blob 的独立源码副本。不能只读 37 就声称审查了所有历史 Guest API runtime。
+- start.S 在各版本保持相同（969 bytes）；bclient.c 在 21–25 保持 31,575 bytes，26–28 改为 33,146 bytes，29–30 为 32,670 bytes，31–35 为 34,203 bytes，36–37 为 34,676 bytes；binderd.c 在 21–36 为 36,842 bytes，37 增长到 38,695 bytes。
+- 目录文件随版本演进：22 增加 EGL/GLES wrapper 和 Exynos gralloc；23 增加 Qualcomm gralloc；28 增加 Gatekeeper default adapter；30 增加 OMX store host；34 增加 SoundTrigger stub/host；37 增加 hwservicemanager 和 host test。
+
+### 15.2 run64.c 的功能增长轨迹
+
+按版本源码中的函数和模块标记对比（这是源码结构聚类，不是完整逐行 diff）：
+
+- 21：核心 native runner、路径 rootfs 重定向、seccomp/SIGSYS syscall mediation、ashmem、proc/maps、netlink、framebuffer/input、进程身份视图。
+- 23：新增/强化 GLES2 对 32-bit app 的路由；ashmem protection mask 改为 memfd inode 共享状态，避免 Host SELinux 拒绝 fchmod 导致 framework 启动失败。
+- 28：增加 netlink attr 构造等功能，并继续适配 Android 9 service/runtime 行为。
+- 29：run64.c 体量明显增加，出现 zygote child identity tracking、/proc status/uid/gid 映射、ION ioctl 模拟、library bootstrap、Guest process id persistence 等功能。
+- 30：增加 OMX store host；对应目录多出 omxstore_host.c。
+- 31/33：继续补齐 Android 12/13 的运行时兼容、内存映射和系统服务需要的行为。
+- 34：加入 SoundTrigger host/stub integration。
+- 35/36：继续扩展 dmaheap/dmabuf/ION、AHB/gralloc metadata、ring-buffer stand-in、SELinux attr/status page 与 ART JIT dual mapping 等兼容路径。
+- 37：进一步增加 Guest Android 17 的 hwservicemanager support、NPU service socket path 兼容、SELinux attr file fstat semantics 等；run64.c 到 3,544 行，hwservicemanager.c 单文件 52,948 bytes。
+
+这些源码注释大量记录真实系统启动故障和逐次修复，例如 SELinux status page 探测、Android 14 libselinux 对 service_contexts 的 R_OK 检查、ART JIT memfd dual-view、32-bit ioctl ABI 和 NPU manager 对 Unix socket path 长度的限制。这些是项目自行适配的迹象，但“注释写明修复了某故障”仍需对应测试或 log 作为验证证据。
+
+### 15.3 Build 方式和架构边界
+
+native/guest64/build.sh 逐 tag 进入对应目录，使用 NDK clang 静态构建 run64.c + start.S，固定 IMAGE_BASE 为 0x2000000000；编译 flags 包括 -static -nostdlib -ffreestanding -fno-builtin -fno-stack-protector -mno-outline-atomics，并为 seccomp filter 保留特定 syscall execution mapping。另行构建 binderd64；若版本目录存在 EGL/GLES wrapper、gralloc adapter、nativewindow stub 等，再单独构建到 engine assets。
+
+这证明 Guest64 的关键兼容能力不是单独 run64.c 就能完整表达：它与同版本目录的 bclient/binderd、各类 gralloc wrapper、Host daemons、assets tree fixer、SELinux/TUN service 和启动环境存在跨模块耦合。
+
+**安全/隔离结论不变：** run64.c 虽然执行 Guest ARM64 ELF 原生指令，但 Guest 进程使用 Host Linux kernel。固定地址映射、seccomp syscall interception、伪造 /proc 与设备接口并不会创建独立 Guest Kernel。所有版本的安全边界仍必须以 Host app sandbox、seccomp filter coverage、文件描述符隔离和可绕过 syscall 的完整审计为准。
+
+### 15.4 必须继续完成的版本级工作
+
+- [ ] 对 16 个实际 run64.c blob 做完整语义 diff，按函数级记录新增/删除/变更，而不是只比较字节数。
+- [ ] 对 bclient.c 21–37 的 6 个不同 blob 做事务协议差异审计；特别核对 32/64-bit Binder ioctl、flat object、FD、transaction buffer、mmap 和 death notification。
+- [ ] 对 binderd.c 21–36 与 37 两个版本做完整 diff；37 的新增 hwservicemanager 路径和 binder daemon 交互需要确认是否改变旧 Guest 协议。
+- [ ] 对 22/23/24/25/26/27 的 EGL/GLES/Exynos/QCOM gralloc wrappers 逐文件阅读，核验它们对应的 vendor ABI、句柄布局、fd ownership、buffer mapping 和跨进程生命周期。
+- [ ] 对 28 gatekeeper_default.c、30 omxstore_host.c、34 sound_trigger_stub.c、34 soundtrigger_host.c 做逐文件审计。
+- [ ] 对 37 hwservicemanager.c 52 KB 源码与 hwsm_host_test.c 做逐方法、VINTF、manifest、service registration、death callback、lazy start 和 SELinux 权限核验。
+- [ ] 对所有版本的 seccomp filter BPF 长度、syscall allow/trap/deny 列表和 SIGSYS handler 参数做自动化导出与对照测试。
