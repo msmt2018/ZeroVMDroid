@@ -1,0 +1,80 @@
+/* Material 3 tokens. Color roles live in the generated colors.css (seed #0b57d0). */
+:root {
+  --md-ref-typeface-brand:
+    Roboto, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', system-ui,
+    sans-serif;
+  --app-font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, 'Noto Sans Mono CJK SC', monospace;
+  --md-ref-typeface-plain: var(--md-ref-typeface-brand);
+  font-family: var(--md-ref-typeface-plain);
+
+  /* Type scale sizes (M3 baseline). */
+  --md-sys-typescale-label-small-size: 0.6875rem;
+  --md-sys-typescale-body-small-size: 0.75rem;
+  --md-sys-typescale-label-large-size: 0.875rem;
+  --md-sys-typescale-body-medium-size: 0.875rem;
+  --md-sys-typescale-body-large-size: 1rem;
+  --md-sys-typescale-title-small-size: 0.875rem;
+  --md-sys-typescale-title-medium-size: 1rem;
+  --md-sys-typescale-title-large-size: 1.375rem;
+  --md-sys-typescale-headline-small-size: 1.5rem;
+  --md-sys-typescale-headline-medium-size: 1.75rem;
+  --md-sys-typescale-headline-large-size: 2rem;
+
+  --md-sys-shape-corner-extra-small: 4px;
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-extra-large: 28px;
+  --md-sys-shape-corner-full: 9999px;
+  --md-sys-elevation-level1: 0 1px 2px #0000004d, 0 1px 3px 1px #00000026;
+  --md-sys-elevation-level3: 0 1px 3px #0000004d, 0 4px 8px 3px #00000026;
+
+  --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-easing-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --md-sys-motion-easing-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --md-sys-motion-duration-short: 150ms;
+  --md-sys-motion-duration-medium: 300ms;
+  --md-sys-motion-duration-long: 450ms;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-9: 36px;
+  --touch-target: 44px;
+  --bottom-nav-height: 80px;
+  /* Single-column settings and form pages stop growing past a readable width. */
+  --app-content-width: 880px;
+  --focus-ring: 3px solid var(--md-sys-color-secondary);
+  color-scheme: light;
+}
+:root[data-color='dark'] {
+  color-scheme: dark;
+}
+
+/* App surfaces (docs/webui/app-style/app.html): the page is `surface`, outlined cards are
+   `surface` with an outline, filled cards `surface-container-highest`. */
+:root {
+  --app-color-background: var(--md-sys-color-surface);
+  --app-color-card: var(--md-sys-color-surface);
+  --app-color-raised: var(--md-sys-color-surface-container);
+  --app-color-filled: var(--md-sys-color-surface-container-highest);
+  /* Daemon status card tints, as the App's home screen. */
+  --app-color-daemon-running: #dffae4;
+  --app-color-daemon-checking: #fff9e0;
+  --app-color-daemon-stopped: #fadfe0;
+  /* Behind a guest framebuffer; stays dark in both themes like a monitor bezel. */
+  --app-color-screen: #0b0d12;
+  --app-color-term: #12141b;
+  --app-color-term-text: #d5dae6;
+  --app-color-term-dim: #7d8597;
+}
+:root[data-color='dark'] {
+  --app-color-daemon-running: #1a3825;
+  --app-color-daemon-checking: #382d1a;
+  --app-color-daemon-stopped: #3a1b1b;
+  --app-color-term: #0b0d12;
+}

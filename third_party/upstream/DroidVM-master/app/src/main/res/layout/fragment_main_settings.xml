@@ -1,0 +1,286 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <cn.classfun.droidvm.lib.ui.ReadableScrollView
+        android:id="@+id/rv_list"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingBottom="80dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:orientation="vertical">
+
+            <cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:title="@string/settings_category_general"
+                app:cc_collapsible="false">
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_language"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_language"
+                    android:subtitle="@string/settings_language_summary"
+                    android:text="@string/settings_language_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_webui" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:icon="@drawable/ic_language"
+                    android:text="@string/webui_title" android:subtitle="@string/webui_summary" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_hugepage_reserve"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_card_multiple"
+                    android:subtitle="@string/hugepage_subtitle"
+                    android:text="@string/hugepage_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_kernel_modules"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_memory"
+                    android:subtitle="@string/kernel_module_subtitle"
+                    android:text="@string/kernel_module_title" />
+
+            </cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer>
+
+            <cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:title="@string/settings_category_vm"
+                app:cc_collapsible="false">
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_host_preferences"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_memory"
+                    android:visibility="gone"
+                    android:text="@string/menu_refresh"
+                    android:subtitle="@string/settings_host_preferences_loading" />
+
+                <cn.classfun.droidvm.ui.widgets.row.SwitchRowWidget
+                    android:id="@+id/item_vm_auto_console"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_terminal"
+                    android:subtitle="@string/settings_vm_auto_console_summary"
+                    android:text="@string/settings_vm_auto_console_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.SwitchRowWidget
+                    android:id="@+id/item_vm_clear_logs_before_start"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_logs"
+                    android:subtitle="@string/settings_vm_clear_logs_before_start_summary"
+                    android:text="@string/settings_vm_clear_logs_before_start_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.SwitchRowWidget
+                    android:id="@+id/item_vm_hugepage_auto_reserve"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_card_multiple"
+                    android:subtitle="@string/settings_vm_hugepage_auto_reserve_summary"
+                    android:text="@string/settings_vm_hugepage_auto_reserve_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_disk_defaults"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_wand"
+                    android:visibility="gone"
+                    android:text="@string/menu_refresh"
+                    android:subtitle="@string/settings_host_preferences_loading" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_vm_optimize_compression"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_wand"
+                    android:subtitle="@string/settings_optimize_compression_ask"
+                    android:text="@string/settings_optimize_compression_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_usb_acm_ports"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_serial_port"
+                    android:text="@string/settings_usb_acm_ports_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_usb_passthrough"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_usb"
+                    android:subtitle="@string/settings_usb_passthrough_summary"
+                    android:text="@string/settings_usb_passthrough_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_usb_devices"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_usb"
+                    android:subtitle="@string/settings_usb_devices_summary"
+                    android:text="@string/settings_usb_devices_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.SwitchRowWidget
+                    android:id="@+id/item_optimize_sdcard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_sd"
+                    android:subtitle="@string/settings_optimize_sdcard_summary"
+                    android:text="@string/settings_optimize_sdcard_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_cpu_affinity"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_cpu"
+                    android:subtitle="@string/settings_cpu_affinity_all_cores"
+                    android:text="@string/settings_cpu_affinity_title" />
+
+            </cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer>
+
+            <cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:title="@string/settings_category_backup"
+                app:cc_collapsible="false">
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_export_config"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_export_to"
+                    android:subtitle="@string/settings_export_config_summary"
+                    android:text="@string/settings_export_config_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_import_config"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_import_from"
+                    android:subtitle="@string/settings_import_config_summary"
+                    android:text="@string/settings_import_config_title" />
+
+            </cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer>
+
+            <cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:title="@string/settings_category_daemon"
+                app:cc_collapsible="false">
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_daemon_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_server"
+                    android:subtitle="@string/settings_daemon_checking"
+                    android:text="@string/settings_daemon_status_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_daemon_start"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_start"
+                    android:subtitle="@string/settings_daemon_start_summary"
+                    android:text="@string/settings_daemon_start" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_daemon_stop"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_stop"
+                    android:subtitle="@string/settings_daemon_stop_summary"
+                    android:text="@string/settings_daemon_stop" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_daemon_restart"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_refresh"
+                    android:subtitle="@string/settings_daemon_restart_summary"
+                    android:text="@string/settings_daemon_restart" />
+
+            </cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer>
+
+            <cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:title="@string/settings_category_update"
+                app:cc_collapsible="false">
+
+                <cn.classfun.droidvm.ui.widgets.row.SwitchRowWidget
+                    android:id="@+id/item_auto_check_update"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_refresh_auto"
+                    android:subtitle="@string/settings_auto_check_update_summary"
+                    android:text="@string/settings_auto_check_update_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_check_update"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_download_box"
+                    android:subtitle="@string/settings_check_update_summary"
+                    android:text="@string/settings_check_update_title" />
+
+            </cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer>
+
+            <cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:title="@string/settings_category_about"
+                app:cc_collapsible="false">
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_feedback"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_bug"
+                    android:subtitle="@string/settings_feedback_summary"
+                    android:text="@string/settings_feedback_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_license"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_license"
+                    android:subtitle="@string/settings_license_summary"
+                    android:text="@string/settings_license_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_privacy"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_shield"
+                    android:subtitle="@string/settings_privacy_summary"
+                    android:text="@string/settings_privacy_title" />
+
+                <cn.classfun.droidvm.ui.widgets.row.TextRowWidget
+                    android:id="@+id/item_api_manager"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:icon="@drawable/ic_server"
+                    android:subtitle="@string/settings_api_manager_summary"
+                    android:text="@string/settings_api_manager_title" />
+
+            </cn.classfun.droidvm.ui.widgets.container.CollapsibleContainer>
+
+        </LinearLayout>
+
+    </cn.classfun.droidvm.lib.ui.ReadableScrollView>
+
+</FrameLayout>

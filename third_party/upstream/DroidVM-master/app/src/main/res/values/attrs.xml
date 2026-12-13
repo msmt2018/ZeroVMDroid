@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="AdaptivePairLayout">
+        <attr name="minPaneWidth" format="dimension" />
+    </declare-styleable>
+    <declare-styleable name="ReadableScrollView">
+        <!-- Widest the content may grow before it is centred; ReadableWidth.DEFAULT_MAX_DP by default. -->
+        <attr name="readableMaxWidth" format="dimension" />
+    </declare-styleable>
+
+    <declare-styleable name="AcquireContainerView">
+        <!-- Water level of the tank, 0 (empty) .. 1 (full); encodes v1/v2/v3. -->
+        <attr name="acv_fill" format="float" />
+    </declare-styleable>
+
+    <declare-styleable name="SwitchRowWidget">
+        <attr name="android:icon" format="reference" />
+        <attr name="android:text" format="string|reference" />
+        <attr name="android:subtitle" format="string|reference" />
+        <attr name="android:checked" format="boolean" />
+    </declare-styleable>
+
+    <declare-styleable name="ChooseRowWidget">
+        <attr name="android:icon" format="reference" />
+        <attr name="android:text" format="string|reference" />
+        <attr name="android:subtitle" format="string|reference" />
+    </declare-styleable>
+
+    <declare-styleable name="DropdownRowWidget">
+        <attr name="android:icon" format="reference" />
+        <attr name="android:hint" format="string|reference" />
+    </declare-styleable>
+
+    <declare-styleable name="PickerButtonWidget">
+        <attr name="android:title" format="string|reference" />
+        <attr name="pb_mode" format="enum">
+            <enum name="dialog" value="0" />
+            <enum name="rotate" value="1" />
+            <enum name="popup" value="2" />
+        </attr>
+    </declare-styleable>
+
+    <declare-styleable name="CollapsibleContainer">
+        <attr name="android:title" format="string|reference" />
+        <attr name="cc_expanded" format="boolean" />
+        <attr name="cc_collapsible" format="boolean" />
+    </declare-styleable>
+
+    <declare-styleable name="CardItemListView">
+        <attr name="android:hint" format="string|reference" />
+        <attr name="android:text" format="string|reference" />
+        <attr name="android:icon" format="reference" />
+        <!-- Long-press a card to drag it into a new position. Off unless the order means
+             something to the user (disk order = /dev/vdX, NIC order = eth index). -->
+        <attr name="reorderable" format="boolean" />
+    </declare-styleable>
+
+    <declare-styleable name="TextRowWidget">
+        <attr name="android:icon" format="reference" />
+        <attr name="android:text" format="string|reference" />
+        <attr name="android:subtitle" format="string|reference" />
+        <attr name="android:value" format="string|reference" />
+    </declare-styleable>
+
+    <declare-styleable name="TextInputRowWidget">
+        <attr name="android:icon" format="reference" />
+        <attr name="android:hint" format="string|reference" />
+        <attr name="android:inputType" />
+        <attr name="ti_endIcon" format="reference" />
+        <attr name="ti_endIconMode" format="enum">
+            <enum name="none" value="0" />
+            <enum name="password_toggle" value="1" />
+            <enum name="clear_text" value="2" />
+            <enum name="dropdown_menu" value="3" />
+            <enum name="custom" value="-1" />
+        </attr>
+        <attr name="ti_textButton" format="boolean"/>
+        <attr name="ti_iconButtonIcon" format="reference" />
+        <attr name="ti_iconButtonHint" format="string|reference" />
+        <attr name="ti_maxLines" format="integer" />
+        <attr name="ti_mode" format="enum">
+            <enum name="normal" value="0" />
+            <enum name="number" value="1" />
+            <enum name="size" value="2" />
+        </attr>
+        <!-- Pin the size-mode unit picker to exactly this unit (e.g. "GiB"):
+             values always display/enter in it, no other unit is offered. -->
+        <attr name="ti_unit" format="string" />
+        <!-- Hide the unit picker button in size mode (narrow layouts); the
+             fixed/derived unit still applies to typed values. -->
+        <attr name="ti_showUnit" format="boolean" />
+        <attr name="ti_min" format="string" /> <!-- parse as long(number) or SizeUnit(size) -->
+        <attr name="ti_max" format="string" /> <!-- parse as long(number) or SizeUnit(size) -->
+        <attr name="ti_precision" format="string" /> <!-- parse as long(number) or SizeUnit(size) -->
+    </declare-styleable>
+</resources>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/menu_fullscreen"
+        android:icon="@drawable/ic_fullscreen"
+        android:title="@string/vnc_menu_fullscreen" />
+
+    <item
+        android:id="@+id/menu_rotate"
+        android:icon="@drawable/ic_rotate"
+        android:title="@string/vnc_menu_rotate" />
+
+    <item
+        android:id="@+id/menu_reconnect"
+        android:icon="@drawable/ic_refresh"
+        android:title="@string/vnc_menu_reconnect" />
+
+    <item
+        android:id="@+id/menu_external_output"
+        android:icon="@drawable/ic_monitor"
+        android:title="@string/external_output_show" />
+
+    <item
+        android:id="@+id/menu_external"
+        android:icon="@drawable/ic_open_in"
+        android:title="@string/vnc_menu_external_app" />
+
+    <item
+        android:id="@+id/menu_usb_passthrough"
+        android:icon="@drawable/ic_usb"
+        android:title="@string/usb_pass_menu" />
+
+</menu>

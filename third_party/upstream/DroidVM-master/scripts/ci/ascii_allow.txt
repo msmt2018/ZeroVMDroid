@@ -1,0 +1,43 @@
+# Files permitted to contain non-ASCII bytes. Everything else tracked in the
+# repo must be pure 7-bit ASCII (enforced by check_ascii.py). One glob per line;
+# blank lines and '#' comments are ignored. Globs are matched against the
+# repo-relative path (POSIX '/'), and '*' also spans '/'.
+#
+# Only genuine natural-language / i18n content belongs here -- source code,
+# build files, layouts, manifests and config must stay ASCII.
+
+# Translated UI strings only. The base values/strings.xml (English source) must
+# stay ASCII -- it is deliberately not matched by this locale-qualified glob.
+app/src/main/res/values-*/strings.xml
+
+# Privacy policy, one file per language.
+app/src/main/assets/privacy/*.txt
+
+# In-app description pages: prose, with an en/zh-CN/zh-TW block per page.
+app/src/main/assets/descr/*.html
+
+# Localized data: repo-listing display names and language endonyms.
+app/src/main/assets/data/repo.yaml
+app/src/main/assets/data/images.yaml
+app/src/main/assets/data/languages.yaml
+
+# Documentation (prose; may name languages/tools in their own script).
+*.md
+
+# Vendored third-party source (see app/src/main/vendor/README.md). Not ours to reformat: it is
+# kept byte-for-byte as upstream published it so that updating is a copy, not a merge.
+app/src/main/vendor/*
+
+# Third-party / tool-generated files we don't hand-edit.
+LICENSE.txt
+gradlew
+
+# --- adoption: paths that are genuinely non-ASCII ---
+# translations kept outside strings.xml
+app/src/main/res/values-*/disk_defaults.xml
+# translations kept outside strings.xml
+app/src/main/res/values-*/webui_strings.xml
+# WebUI API contract (Chinese descriptions)
+contracts/webui/openapi.json
+# browser probes assert localized UI text
+scripts/webui/native-probe/*

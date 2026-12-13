@@ -1,0 +1,1420 @@
+* {
+  box-sizing: border-box;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+body {
+  margin: 0;
+  background: var(--app-color-background);
+  color: var(--md-sys-color-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button,
+a,
+summary {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+summary {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+a {
+  color: var(--md-sys-color-primary);
+}
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 3px;
+}
+h1,
+h2,
+h3,
+p {
+  margin-top: 0;
+}
+/* Page titles use M3 headline-medium everywhere; section titles title-medium. */
+h1 {
+  font-size: var(--md-sys-typescale-headline-medium-size);
+  font-weight: 400;
+  line-height: 1.3;
+  margin-bottom: var(--space-2);
+}
+/* M3 title-medium / title-small, as the App's TextAppearance. */
+h2 {
+  font-size: var(--md-sys-typescale-title-medium-size);
+  font-weight: 500;
+  line-height: 24px;
+  letter-spacing: 0.15px;
+}
+h3 {
+  font-size: var(--md-sys-typescale-title-small-size);
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.1px;
+}
+p {
+  line-height: 20px;
+}
+small {
+  font-size: var(--md-sys-typescale-body-small-size);
+}
+.icon {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+.muted {
+  font-size: var(--md-sys-typescale-body-medium-size);
+  color: var(--md-sys-color-on-surface-variant);
+  margin: var(--space-3) 0;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.mobile-only {
+  display: none !important;
+}
+/* AppLinkButton: a real link drawn as an M3 button (ripple and focus ring come from md-*). */
+a.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 10px var(--space-6);
+  border-radius: var(--md-sys-shape-corner-full);
+  text-decoration: none;
+  font-size: var(--md-sys-typescale-body-medium-size);
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.1px;
+  color: var(--md-sys-color-primary);
+  background: transparent;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  justify-self: start;
+  align-self: start;
+  outline: none;
+}
+/* Extend the touch target to 48px without changing the visual height. */
+a.btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+a.btn.quiet {
+  padding-inline: var(--space-3);
+}
+a.btn.back-link {
+  justify-content: flex-start;
+  text-align: start;
+}
+a.btn.primary {
+  color: var(--md-sys-color-on-primary);
+  background: var(--md-sys-color-primary);
+}
+a.btn.tonal {
+  color: var(--md-sys-color-on-secondary-container);
+  background: var(--md-sys-color-secondary-container);
+}
+/* Material buttons: allow long labels to wrap instead of overflowing. */
+.btn:not(a) {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 40px;
+  --md-filled-button-container-height: 40px;
+  --md-filled-tonal-button-container-height: 40px;
+  --md-text-button-container-height: 40px;
+}
+/* Destructive actions: a text or tonal button tinted with the error role. */
+.btn.danger {
+  --md-text-button-label-text-color: var(--md-sys-color-error);
+  --md-text-button-hover-label-text-color: var(--md-sys-color-error);
+  --md-text-button-focus-label-text-color: var(--md-sys-color-error);
+  --md-text-button-pressed-label-text-color: var(--md-sys-color-error);
+  --md-text-button-hover-state-layer-color: var(--md-sys-color-error);
+  --md-text-button-pressed-state-layer-color: var(--md-sys-color-error);
+}
+.btn.tonal.danger {
+  --md-filled-tonal-button-container-color: var(--md-sys-color-error-container);
+  --md-filled-tonal-button-label-text-color: var(--md-sys-color-on-error-container);
+  --md-filled-tonal-button-hover-label-text-color: var(--md-sys-color-on-error-container);
+  --md-filled-tonal-button-focus-label-text-color: var(--md-sys-color-on-error-container);
+  --md-filled-tonal-button-pressed-label-text-color: var(--md-sys-color-on-error-container);
+}
+/* Buttons keep their natural width inside grid and flex column layouts. */
+.btn {
+  justify-self: start;
+  align-self: start;
+}
+.btn > .icon {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+/* Links space icons with flex gap; Material buttons render slot content inline. */
+.btn:not(a, .icon-button) > .icon {
+  margin-inline-end: var(--space-2);
+}
+.btn.icon-button > .icon {
+  width: 24px;
+  height: 24px;
+}
+/* M3 secondary tabs for in-page sections (role="tablist" with role="tab" buttons). */
+.tabs {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  scrollbar-width: none;
+}
+.tabs > [role='tab'] {
+  position: relative;
+  flex: 1 0 auto;
+  min-width: 72px;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 0;
+  background: none;
+  color: var(--md-sys-color-on-surface-variant);
+  font: inherit;
+  font-size: var(--md-sys-typescale-title-small-size);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.tabs > [role='tab']:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+}
+.tabs > [role='tab'][aria-selected='true'] {
+  color: var(--md-sys-color-primary);
+}
+.tabs > [role='tab'][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 16px 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--md-sys-color-primary);
+}
+.tabs > [role='tab']:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -3px;
+}
+/* Grouped form sections: an outlined card whose legend is a section title, not a notch. */
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--app-color-card);
+}
+legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 var(--space-3);
+  font-size: var(--md-sys-typescale-title-medium-size);
+  font-weight: 600;
+}
+legend + * {
+  clear: both;
+}
+/* Native file pickers stay native (no material equivalent) but match a tonal button. */
+input[type='file'] {
+  max-width: 100%;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+}
+input[type='file']::file-selector-button {
+  margin-inline-end: var(--space-3);
+  min-height: 40px;
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+input[type='file']:disabled::file-selector-button {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+/* Disclosure sections: a title-small row with the marker, content indented below. */
+details > summary {
+  min-height: var(--touch-target);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details:not(.overview) > summary::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-inline: 2px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--md-sys-motion-duration-short) var(--md-sys-motion-easing-standard);
+}
+details[open]:not(.overview) > summary::before {
+  transform: rotate(45deg);
+}
+/* M3 cards: outlined (.card), filled and elevated (.panel is an elevated card). */
+.card,
+.card-filled,
+.card-elevated,
+.panel {
+  min-width: 0;
+  padding: var(--space-4);
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface);
+}
+.card {
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+.card-filled {
+  background: var(--md-sys-color-surface-container-highest);
+}
+.card-elevated,
+.panel {
+  background: var(--md-sys-color-surface-container-low);
+  box-shadow: var(--md-sys-elevation-level1);
+}
+/* ===== Design primitives (docs/webui/app-style/app.html), shared by every page ===== */
+.card.out {
+  padding: 0;
+  overflow: hidden;
+  background: var(--app-color-card);
+}
+/* The App's list item card: icon, two supporting lines, trailing action. */
+.card.out.item,
+.card.filled.item {
+  padding: 8px 8px 8px 16px;
+}
+.card.filled {
+  padding: 0;
+  border: 0;
+  background: var(--app-color-filled);
+}
+.card.click {
+  cursor: pointer;
+  transition: filter 0.15s;
+}
+.card.click:hover {
+  filter: brightness(0.97);
+}
+:root[data-color='dark'] .card.click:hover {
+  filter: brightness(1.12);
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* Native buttons drawn as M3 buttons: filled, tonal, outlined, text and the two error forms. */
+:is(button, a).btn.filled,
+:is(button, a).btn.tonal,
+:is(button, a).btn.outlined,
+:is(button, a).btn.text,
+:is(button, a).btn.danger,
+:is(button, a).btn.filled-danger {
+  position: relative;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    filter 0.15s,
+    background-color 0.15s;
+}
+:is(button, a).btn > .icon {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+:is(button, a).btn.icon-lead {
+  padding-left: 16px;
+}
+:is(button, a).btn.filled {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+:is(button, a).btn.tonal {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+:is(button, a).btn.outlined {
+  border: 1px solid var(--md-sys-color-outline);
+  color: var(--md-sys-color-primary);
+}
+:is(button, a).btn.text {
+  padding: 0 12px;
+  color: var(--md-sys-color-primary);
+}
+:is(button, a).btn.danger {
+  border: 1px solid var(--md-sys-color-outline);
+  color: var(--md-sys-color-error);
+}
+:is(button, a).btn.filled-danger {
+  background: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-error);
+}
+:is(button, a).btn:hover {
+  filter: brightness(0.95);
+}
+:root[data-color='dark'] :is(button, a).btn:hover {
+  filter: brightness(1.1);
+}
+button.btn:disabled {
+  opacity: 0.38;
+  pointer-events: none;
+}
+.btn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+.btn-grid > .btn,
+.btn-grid > * > .btn {
+  width: 100%;
+  justify-self: stretch;
+}
+.btn-grid:empty {
+  display: none;
+}
+/* Detail header: filled card, 48px state mark, state title and supporting line. */
+.state-card {
+  padding: 16px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--app-color-filled);
+  min-width: 0;
+}
+.state-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.state-head strong {
+  display: block;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+.state-head small {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
+}
+.state-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.state-icon > .icon {
+  width: 28px;
+  height: 28px;
+}
+.state-icon[data-tone='success'] {
+  color: var(--app-color-success);
+}
+.state-icon[data-tone='warning'] {
+  color: var(--app-color-warning);
+}
+.state-icon[data-tone='error'] {
+  color: var(--md-sys-color-error);
+}
+.state-icon[data-tone='primary'] {
+  color: var(--md-sys-color-primary);
+}
+/* CollapsibleContainer: divider, primary 48px header with a chevron, then the body. */
+.cc + .cc,
+.cc.divided {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.cc > summary {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 4px 0 16px;
+  color: var(--md-sys-color-primary);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.cc > summary::before {
+  display: none;
+}
+.cc > summary > span {
+  flex: 1;
+  min-width: 0;
+}
+.cc > summary::after {
+  content: '';
+  width: 48px;
+  height: 24px;
+  background: var(--md-sys-color-on-surface-variant);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z'/%3E%3C/svg%3E")
+    center / 24px no-repeat;
+  transform: rotate(-90deg);
+  transition: transform 0.2s;
+}
+.cc[open] > summary::after {
+  transform: none;
+}
+.cc-pad {
+  padding: 0 16px 16px;
+}
+/* TextRowWidget / SwitchRowWidget. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 8px 16px;
+  color: var(--md-sys-color-on-surface);
+  text-decoration: none;
+}
+a.row,
+button.row,
+.row.link {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+a.row:hover,
+button.row:hover,
+.row.link:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, transparent);
+}
+.row .rt {
+  flex: 1;
+  min-width: 0;
+}
+.row .rt > .a {
+  display: block;
+  font-size: 16px;
+  line-height: 24px;
+}
+.row .rt > .b {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--md-sys-color-on-surface-variant);
+  word-break: break-all;
+}
+.row > .lead,
+.row > .trail {
+  display: grid;
+  place-items: center;
+  color: var(--md-sys-color-on-surface-variant);
+}
+/* Chips, tags, key-value lists, progress and terminal text. */
+.chip {
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+}
+.chip[aria-pressed='true'],
+.chip.on {
+  background: var(--md-sys-color-secondary-container);
+  border-color: transparent;
+  color: var(--md-sys-color-on-secondary-container);
+}
+.chip > .icon {
+  width: 18px;
+  height: 18px;
+}
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+.tag.p {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.tag.t {
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+.kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 16px;
+}
+.kv dt {
+  color: var(--md-sys-color-on-surface-variant);
+}
+.kv dd {
+  margin: 0;
+  word-break: break-all;
+}
+.bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--md-sys-color-secondary-container);
+  overflow: hidden;
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--md-sys-color-primary);
+}
+.term {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--app-color-term);
+  color: var(--app-color-term-text);
+  font: 13px/20px var(--app-font-mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow: auto;
+}
+.card-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 8px 4px 16px;
+}
+.card-h > h2,
+.card-h > h3 {
+  margin: 0;
+}
+/* Kept for older callers: the App's primary group title. */
+.group-title {
+  margin: 0;
+  color: var(--md-sys-color-primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+.button-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px;
+}
+.button-grid > .btn {
+  justify-self: stretch;
+}
+.button-grid:empty {
+  display: none;
+}
+@media (width < 600px) {
+  .button-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (width >= 600px) {
+  .btn-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+@media (width >= 1200px) {
+  .btn-grid {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .btn-grid > .btn,
+  .btn-grid > * > .btn {
+    width: auto;
+  }
+}
+.empty-state {
+  text-align: center;
+  padding: 44px var(--space-5);
+  background: var(--app-color-card);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-large);
+}
+.empty-state > .icon {
+  width: 38px;
+  height: 38px;
+  color: var(--md-sys-color-on-surface-variant);
+  margin-bottom: 15px;
+}
+.empty-state h2 {
+  margin-bottom: var(--space-2);
+}
+.empty-state p {
+  font-size: var(--md-sys-typescale-body-medium-size);
+  color: var(--md-sys-color-on-surface-variant);
+  max-width: 480px;
+  margin: 0 auto var(--space-4);
+}
+/* App shell (docs/webui/app-style/app.html): navigation bar < 600, rail 600-1199,
+   drawer >= 1200, and a medium top app bar whose large title scrolls away. */
+.app-shell {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  padding: 12px 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--md-sys-color-surface);
+}
+.rail > md-fab {
+  flex-shrink: 0;
+  margin: 4px 0 28px;
+}
+.rail nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  align-items: center;
+}
+.rail nav a {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  width: 80px;
+  padding: 4px 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.5px;
+  text-decoration: none;
+  color: var(--md-sys-color-on-surface-variant);
+  outline: none;
+}
+.nav-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 32px;
+  border-radius: 16px;
+  transition: background-color 0.2s;
+}
+.rail nav a.active {
+  color: var(--md-sys-color-on-surface);
+}
+.rail nav a.active .nav-icon {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.rail nav a:focus-visible .nav-icon {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+md-fab > .icon {
+  width: 24px;
+  height: 24px;
+}
+.fab-compact {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--bottom-nav-height) + 16px + env(safe-area-inset-bottom));
+  z-index: 6;
+}
+.rail-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  min-height: 48px;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+.rail-foot .connection {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.app-body {
+  min-width: 0;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--md-sys-color-surface);
+  transition: background-color 0.2s;
+}
+.topbar.lifted {
+  background: var(--md-sys-color-surface-container);
+}
+.tb-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+  padding: env(safe-area-inset-top) 4px 0;
+}
+/* The row title: hidden under the large title until it scrolls away. */
+.tb-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding-left: 12px;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.tb-title.shown,
+.topbar.small .tb-title {
+  opacity: 1;
+}
+.topbar.small .tb-title {
+  padding-left: 4px;
+}
+.tb-head {
+  margin: 0;
+  padding: 0 16px 20px;
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 32px;
+}
+.tb-actions {
+  display: contents;
+}
+.tb-search {
+  width: 360px;
+  margin-right: 8px;
+  flex-shrink: 1;
+}
+.app-body > main h1,
+.app-body > main .eyebrow,
+.app-body > main a.back-link,
+.app-body > main .page-heading:not(:has(> :not(h1, a.back-link))) {
+  display: none;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--md-sys-color-outline);
+  flex-shrink: 0;
+}
+.dot[data-state='snapshotLoaded'] {
+  background: var(--app-color-success);
+}
+.dot[data-state='loading'] {
+  background: var(--app-color-warning);
+}
+.dot[data-state='errorAuthTitle'] {
+  background: var(--md-sys-color-error);
+}
+/* Top app bar action: tasks, with the number of unfinished tasks as a badge. */
+.top-action {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: var(--md-sys-color-on-surface-variant);
+  text-decoration: none;
+  outline: none;
+}
+.top-action[aria-current='page'] {
+  color: var(--md-sys-color-primary);
+}
+.top-action:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -3px;
+}
+.top-action .badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--md-sys-color-error);
+  color: var(--md-sys-color-on-error);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+}
+.tb-row .btn,
+.dialog-header > .btn {
+  align-self: center;
+}
+.tb-row .btn.icon-button,
+.dialog-header > .btn.icon-button {
+  align-self: center;
+  --md-icon-button-icon-color: var(--md-sys-color-on-surface-variant);
+  --md-icon-button-state-layer-height: 48px;
+  --md-icon-button-state-layer-width: 48px;
+  width: 48px;
+  height: 48px;
+}
+.brand,
+.nav-divider {
+  display: none;
+}
+.preview-banner {
+  color: var(--app-color-warning);
+  background: var(--app-color-warning-container);
+  font-size: var(--md-sys-typescale-body-small-size);
+  line-height: 24px;
+  padding: 0 var(--space-4);
+  text-align: center;
+}
+.app-body > main {
+  padding: 0 24px 32px;
+}
+.app-body > main:focus {
+  outline: none;
+}
+.page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin: var(--space-3) 0 26px;
+}
+.page-heading p:last-child {
+  margin-bottom: 0;
+}
+.eyebrow {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-label-small-size);
+  margin-bottom: 10px;
+}
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 10px;
+  z-index: 20;
+  padding: var(--space-3);
+  background: var(--app-color-card);
+}
+.skip-link:focus {
+  top: 10px;
+}
+.menu {
+  background: var(--app-color-card);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-sys-shape-corner-large);
+  overflow: hidden;
+}
+/* App TextRowWidget: plain leading icon, body-large title, body-medium supporting text. */
+.menu-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 64px;
+  padding: var(--space-2) var(--space-4);
+  text-decoration: none;
+  color: var(--md-sys-color-on-surface);
+}
+.menu-row[aria-current='page'] {
+  background: var(--md-sys-color-secondary-container);
+}
+.menu-row .grow {
+  overflow-wrap: anywhere;
+}
+a.menu-row:hover {
+  background: var(--app-color-raised);
+}
+a.menu-row:focus-visible {
+  outline-offset: -3px;
+}
+.menu-row[aria-disabled='true'] {
+  color: var(--md-sys-color-on-surface-variant);
+}
+.menu-row strong {
+  display: block;
+  font-size: var(--md-sys-typescale-body-large-size);
+  font-weight: 400;
+  line-height: 24px;
+}
+.menu-row small {
+  display: block;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-sys-typescale-body-medium-size);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.menu-row > .icon:last-child {
+  color: var(--md-sys-color-on-surface-variant);
+}
+.menu-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--md-sys-color-on-surface-variant);
+  flex-shrink: 0;
+}
+.menu-icon > .icon {
+  width: 24px;
+  height: 24px;
+}
+.host-panel {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  background: var(--app-color-raised);
+  border-radius: var(--md-sys-shape-corner-large);
+  padding: var(--space-5);
+  margin-bottom: var(--space-5);
+}
+.host-panel h2,
+.host-panel p {
+  margin: var(--space-1) 0;
+}
+dialog {
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-extra-large);
+  padding: 0;
+  background: var(--app-color-raised);
+  color: var(--md-sys-color-on-surface);
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  box-shadow: var(--md-sys-elevation-level3);
+}
+dialog::backdrop {
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 32%, transparent);
+}
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  position: sticky;
+  top: 0;
+  background: var(--app-color-raised);
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.dialog-header h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.dialog-body {
+  padding: var(--space-5);
+}
+/* List-detail pane: AppDialog rendered inline beside a list on wide screens. */
+.dialog-pane {
+  position: sticky;
+  top: var(--space-4);
+  min-width: 0;
+  max-height: calc(100dvh - var(--space-8));
+  overflow: auto;
+  padding: var(--space-2) var(--space-6) var(--space-6);
+  border-radius: var(--md-sys-shape-corner-extra-large);
+  background: var(--app-color-card);
+}
+.dialog-pane > .dialog-header {
+  padding: var(--space-2) 0;
+  background: var(--app-color-card);
+  border-bottom: 0;
+}
+.dialog-pane > .dialog-header h2 {
+  font-size: var(--md-sys-typescale-headline-small-size);
+  font-weight: 400;
+}
+.dialog-pane > .dialog-body {
+  padding: var(--space-2) 0 0;
+}
+.pane-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 320px;
+  border-radius: var(--md-sys-shape-corner-extra-large);
+  background: var(--app-color-card);
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+  padding: var(--space-6);
+}
+.pane-placeholder > .icon {
+  width: 48px;
+  height: 48px;
+}
+.creation-options {
+  display: grid;
+  gap: var(--space-3);
+}
+.creation-options .btn {
+  justify-content: flex-start;
+  min-height: 56px;
+  white-space: normal;
+  text-align: start;
+}
+/* Sessions (console, terminal, logs) are immersive: the whole viewport at every size. */
+.fullscreen[open] {
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+/* Details below the list-detail width: a full page with the App's small top app bar
+   (back arrow, title, trailing actions) and the page padding of the design. */
+.page-dialog,
+.page-dialog > .dialog-header {
+  background: var(--app-color-background);
+}
+.page-dialog > .dialog-header {
+  justify-content: flex-start;
+  gap: 4px;
+  height: 64px;
+  min-height: 64px;
+  padding: env(safe-area-inset-top) 4px 0;
+  border-bottom: 0;
+}
+.page-dialog > .dialog-header h2 {
+  flex: 1;
+  padding-left: 4px;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 28px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.page-dialog:not(.session) > .dialog-body {
+  padding: 8px 16px 32px;
+}
+/* The console page is full bleed like the App's VMConsoleActivity. */
+.session > .dialog-body:has(> .console-page, > .vm-terminal) {
+  padding: 0;
+}
+@media (width >= 600px) {
+  .page-dialog:not(.session) > .dialog-body {
+    padding: 8px 24px 32px;
+  }
+}
+/* M3 toolbar surface shared by the session controls. */
+.session-toolbar {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--md-sys-shape-corner-large);
+  background: var(--md-sys-color-surface-container-highest);
+}
+.session-toolbar:empty {
+  display: none;
+}
+.fullscreen[open] {
+  display: flex;
+  flex-direction: column;
+}
+.fullscreen .dialog-header h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.fullscreen .dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.fullscreen .empty-state {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+}
+@media (width < 1200px) {
+  .drawer-only {
+    display: none !important;
+  }
+}
+/* Expanded: a 264px navigation drawer with the brand, an extended FAB and labelled items. */
+@media (width >= 1200px) {
+  .rail-only {
+    display: none !important;
+  }
+  .app-shell {
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+  .rail {
+    align-items: stretch;
+    padding: 12px;
+    border-right: 1px solid var(--md-sys-color-outline-variant);
+    background: var(--md-sys-color-surface-container-low);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px 16px;
+    font-size: 18px;
+    font-weight: 500;
+    color: var(--md-sys-color-on-surface);
+    text-decoration: none;
+  }
+  .brand-mark {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+  }
+  .brand-mark > .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .rail > md-fab {
+    align-self: flex-start;
+    margin: 0 4px 20px;
+  }
+  .rail nav {
+    align-items: stretch;
+  }
+  .rail nav a {
+    position: relative;
+    flex-direction: row;
+    gap: 12px;
+    width: auto;
+    height: 56px;
+    padding: 0 16px;
+    border-radius: 28px;
+    font-size: 14px;
+    letter-spacing: 0.1px;
+  }
+  .rail nav a .nav-icon {
+    position: static;
+    width: auto;
+    height: auto;
+    background: none !important;
+  }
+  .rail nav a.active {
+    background: var(--md-sys-color-secondary-container);
+    color: var(--md-sys-color-on-secondary-container);
+  }
+  .rail nav a:not(.active):hover {
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  }
+  .rail nav a:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: -3px;
+  }
+  .rail nav a:focus-visible .nav-icon {
+    outline: none;
+  }
+  .nav-divider {
+    display: block;
+    height: 1px;
+    margin: 12px 16px;
+    background: var(--md-sys-color-outline-variant);
+  }
+  .rail-foot {
+    padding: 0 16px;
+    border-radius: 28px;
+  }
+  .rail-foot .connection {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .topbar .tb-row .tb-title {
+    padding-left: 20px;
+  }
+  .topbar .tb-row .btn + .tb-title {
+    padding-left: 4px;
+  }
+  .app-body > main {
+    max-width: 1440px;
+    padding: 8px 32px 40px;
+  }
+}
+/* Compact: the rail becomes the navigation bar; sub-screens hide it. */
+@media (width < 600px) {
+  .desktop-only {
+    display: none !important;
+  }
+  .mobile-only {
+    display: inline-flex !important;
+  }
+  .app-shell {
+    display: block;
+    padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+  }
+  .rail {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 6;
+    height: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+    padding: 0 0 env(safe-area-inset-bottom);
+    flex-direction: row;
+    background: var(--md-sys-color-surface-container);
+  }
+  .rail-foot {
+    display: none;
+  }
+  .rail nav {
+    flex-direction: row;
+    height: 100%;
+    gap: 0;
+  }
+  .rail nav a {
+    flex: 1;
+    width: auto;
+    height: 100%;
+    justify-content: center;
+    padding: 0;
+  }
+  .nav-icon {
+    width: 64px;
+  }
+  .rail nav a:not(.active):hover .nav-icon {
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  }
+  .app-shell.sub-page {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .app-shell.sub-page > .rail {
+    display: none;
+  }
+  .app-body > main {
+    padding: 0 16px 32px;
+  }
+  .empty-state {
+    padding: var(--space-8) var(--space-4);
+  }
+  dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 20px);
+    margin: auto 0 0;
+    border-radius: 24px 24px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .dialog-header {
+    padding: var(--space-3) var(--space-4);
+  }
+  .dialog-body {
+    padding: var(--space-4);
+  }
+  .fullscreen .dialog-header {
+    flex-shrink: 0;
+  }
+  .fullscreen .dialog-body {
+    padding: var(--space-3);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
