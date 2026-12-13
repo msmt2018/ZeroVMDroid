@@ -1,0 +1,362 @@
+name: goreleaser
+
+on:
+  push:
+    tags:
+      - "*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Create a GitHub Release. Leave off to build artifacts only."
+        type: boolean
+        default: false
+
+jobs:
+  macos-sdk:
+    runs-on: macos-latest
+    steps:
+      - id: osxcross-macos-sdk
+        uses: actions/cache@v6
+        with:
+          path: osxcross/tarballs
+          key: ${{ runner.os }}-osxcross-macos-sdk
+
+      - name: Package MacOSX SDK
+        if: steps.osxcross-macos-sdk.outputs.cache-hit != 'true'
+        run: |
+          git clone https://github.com/tpoechtrager/osxcross osxcross
+          pushd osxcross
+          XCODEDIR=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XCODEDIR" ] || XCODEDIR=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "Using XCODEDIR=$XCODEDIR"
+          XCODEDIR=$XCODEDIR tools/gen_sdk_package.sh
+          mv MacOSX*.sdk.tar.xz tarballs/
+          popd
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: osxcross-tarballs
+          path: osxcross/tarballs
+
+  goreleaser:
+    runs-on: ubuntu-latest
+    container: fedora:41
+    needs: macos-sdk
+    env:
+      GOTOOLCHAIN: auto
+      GOPROXY: https://proxy.golang.org,direct
+      GOSUMDB: sum.golang.org
+
+    steps:
+      - name: Install dependencies
+        run: |
+          dnf -y install aria2 autoconf bash clang cmake file gettext-devel git glibc-{devel,static}.{i686,x86_64} golang libstdc++-static libtool libuuid-devel libxml2-devel llvm-devel make mingw{32,64}-{winpthreads,xz-libs}-static mingw{32,64}-gcc{-c++,} openssl-devel patch po4a xz-{devel,static}.{i686,x86_64}
+          dnf -y install 'dnf-command(download)'
+          dnf download --source xz-devel
+          rpm -ivh *.src.rpm
+          rm -f *.src.rpm
+
+      - id: xz-version
+        run: echo "version=$(basename $HOME/rpmbuild/SOURCES/xz-*.tar.gz .tar.gz)" >> "$GITHUB_OUTPUT"
+
+      - id: llvm-mingw-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: /llvm-mingw
+          key: llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64
+
+      - name: Install llvm-mingw
+        if: steps.llvm-mingw-cache.outputs.cache-hit != 'true'
+        run: |
+          echo "level=info msg=\"downloading llvm-mingw\" version=20260616"
+          mkdir -p /tmp/llvm-mingw-dl /llvm-mingw
+          aria2c -x 16 -s 16 -d /tmp/llvm-mingw-dl -o llvm-mingw.tar.xz \
+            https://github.com/mstorsjo/llvm-mingw/releases/download/20260616/llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64.tar.xz
+          tar -xJf /tmp/llvm-mingw-dl/llvm-mingw.tar.xz -C /tmp/llvm-mingw-dl
+          src=$(echo /tmp/llvm-mingw-dl/llvm-mingw-*)
+          cp -a "$src"/. /llvm-mingw/
+          rm -rf /tmp/llvm-mingw-dl
+          echo "level=info msg=\"installed llvm-mingw\" prefix=/llvm-mingw"
+
+      - uses: actions/cache/save@v6
+        if: always() && steps.llvm-mingw-cache.outputs.cache-hit != 'true'
+        with:
+          path: /llvm-mingw
+          key: llvm-mingw-20260616-ucrt-ubuntu-22.04-x86_64
+
+      - id: buildroots-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            /linux-armv7-buildroot/sys-root
+            /linux-aarch64-buildroot/sys-root
+            /darwin-amd64-buildroot/sys-root
+            /darwin-aarch64-buildroot/sys-root
+            /windows-arm64-buildroot/sys-root
+          key: ${{ runner.os }}-buildroots-${{ steps.xz-version.outputs.version }}-winarm64
+
+      - name: Setup cross compile environment for Linux ARMv7
+        env:
+          CC: arm-linux-gnueabi-gcc
+          CXX: arm-linux-gnueabi-c++
+          CFLAGS: -fPIC
+        run: |
+          dnf -y copr enable lantw44/arm-linux-gnueabi-toolchain
+          dnf -y install arm-linux-gnueabi-{binutils,gcc,glibc}
+          if [ ! -f /linux-armv7-buildroot/sys-root/lib/liblzma.a ]; then
+            mkdir -p /linux-armv7-buildroot
+            pushd /linux-armv7-buildroot
+            tar -xvf $HOME/rpmbuild/SOURCES/xz-*.tar.gz
+            pushd $(basename $HOME/rpmbuild/SOURCES/xz-*.tar.gz .tar.gz)
+            ./autogen.sh
+            ./configure --host=armv7 --prefix=/linux-armv7-buildroot/sys-root
+            make -j$(nproc) install
+            popd
+            popd
+          fi
+
+      - name: Setup cross compile environment for Linux AArch64
+        env:
+          CC: aarch64-linux-gnu-gcc
+          CXX: aarch64-linux-gnu-c++
+        run: |
+          dnf -y copr enable lantw44/aarch64-linux-gnu-toolchain
+          dnf -y install aarch64-linux-gnu-{binutils,gcc,glibc}
+          if [ ! -f /linux-aarch64-buildroot/sys-root/lib/liblzma.a ]; then
+            mkdir -p /linux-aarch64-buildroot
+            pushd /linux-aarch64-buildroot
+            tar -xvf $HOME/rpmbuild/SOURCES/xz-*.tar.gz
+            pushd $(basename $HOME/rpmbuild/SOURCES/xz-*.tar.gz .tar.gz)
+            ./autogen.sh
+            ./configure --host=aarch64 --prefix=/linux-aarch64-buildroot/sys-root
+            make -j$(nproc) install
+            popd
+            popd
+          fi
+
+      - name: Download osxcross
+        run: git clone https://github.com/tpoechtrager/osxcross /osxcross
+
+      - id: osxcross-target
+        uses: actions/cache/restore@v6
+        with:
+          path: /osxcross/target
+          key: ${{ runner.os }}-osxcross-target
+
+      - uses: actions/download-artifact@v8
+        if: steps.osxcross-target.outputs.cache-hit != 'true'
+        with:
+          name: osxcross-tarballs
+          path: /osxcross/tarballs
+
+      - uses: geekyeggo/delete-artifact@v6
+        with:
+          name: osxcross-tarballs
+
+      - name: Build osxcross
+        if: steps.osxcross-target.outputs.cache-hit != 'true'
+        run: |
+          SDK_VERSION=$(basename /osxcross/tarballs/MacOSX*.sdk.tar.* | sed -E 's/^MacOSX([0-9]+(\.[0-9]+)?)\.sdk\.tar\..*$/\1/')
+          echo "Using SDK_VERSION=$SDK_VERSION"
+          UNATTENDED=1 SDK_VERSION=$SDK_VERSION ./build.sh
+        working-directory: /osxcross
+
+      - uses: actions/cache/save@v6
+        if: always() && steps.osxcross-target.outputs.cache-hit != 'true'
+        with:
+          path: /osxcross/target
+          key: ${{ runner.os }}-osxcross-target
+
+      - name: Setup cross compile environment for Darwin AMD64
+        env:
+          CC: o64-clang
+          CXX: o64-clang++
+        run: |
+          if [ ! -f /darwin-amd64-buildroot/sys-root/lib/liblzma.a ]; then
+            DARWIN_HOST=$(basename "$(ls /osxcross/target/bin/x86_64-apple-darwin*-ar | head -1)" -ar)
+            echo "Using host triple $DARWIN_HOST"
+            mkdir -p /darwin-amd64-buildroot
+            pushd /darwin-amd64-buildroot
+            tar -xvf $HOME/rpmbuild/SOURCES/xz-*.tar.gz
+            pushd $(basename $HOME/rpmbuild/SOURCES/xz-*.tar.gz .tar.gz)
+            PATH=/osxcross/target/bin:$PATH ./autogen.sh
+            PATH=/osxcross/target/bin:$PATH AR=$DARWIN_HOST-ar RANLIB=$DARWIN_HOST-ranlib ./configure --host=$DARWIN_HOST --prefix=/darwin-amd64-buildroot/sys-root --enable-shared=no --disable-xz --disable-xzdec --disable-lzmadec --disable-lzmainfo --disable-scripts --disable-doc
+            PATH=/osxcross/target/bin:$PATH make -j$(nproc) install
+            popd
+            popd
+          fi
+
+      - name: Setup cross compile environment for Darwin AArch64
+        env:
+          CC: oa64-clang
+          CXX: oa64-clang++
+        run: |
+          if [ ! -f /darwin-aarch64-buildroot/sys-root/lib/liblzma.a ]; then
+            AR_BIN=$(ls /osxcross/target/bin/aarch64-apple-darwin*-ar 2>/dev/null | head -1)
+            [ -n "$AR_BIN" ] || AR_BIN=$(ls /osxcross/target/bin/arm64-apple-darwin*-ar | head -1)
+            DARWIN_HOST=$(basename "$AR_BIN" -ar)
+            echo "Using host triple $DARWIN_HOST"
+            mkdir -p /darwin-aarch64-buildroot
+            pushd /darwin-aarch64-buildroot
+            tar -xvf $HOME/rpmbuild/SOURCES/xz-*.tar.gz
+            pushd $(basename $HOME/rpmbuild/SOURCES/xz-*.tar.gz .tar.gz)
+            PATH=/osxcross/target/bin:$PATH ./autogen.sh
+            PATH=/osxcross/target/bin:$PATH AR=$DARWIN_HOST-ar RANLIB=$DARWIN_HOST-ranlib ./configure --host=$DARWIN_HOST --prefix=/darwin-aarch64-buildroot/sys-root --enable-shared=no --disable-xz --disable-xzdec --disable-lzmadec --disable-lzmainfo --disable-scripts --disable-doc
+            PATH=/osxcross/target/bin:$PATH make -j$(nproc) install
+            popd
+            popd
+          fi
+
+      - name: Setup cross compile environment for Windows ARM64
+        env:
+          CC: aarch64-w64-mingw32-gcc
+          CXX: aarch64-w64-mingw32-g++
+        run: |
+          export PATH=/llvm-mingw/bin:$PATH
+          echo "level=info msg=\"checking llvm-mingw compiler\" cc=$(command -v "$CC")"
+          "$CC" --version
+          if [ ! -f /windows-arm64-buildroot/sys-root/lib/liblzma.a ]; then
+            echo "level=info msg=\"building liblzma for windows/arm64\""
+            mkdir -p /windows-arm64-buildroot
+            pushd /windows-arm64-buildroot
+            tar -xvf $HOME/rpmbuild/SOURCES/xz-*.tar.gz
+            pushd $(basename $HOME/rpmbuild/SOURCES/xz-*.tar.gz .tar.gz)
+            ./autogen.sh
+            ./configure --host=aarch64-w64-mingw32 --prefix=/windows-arm64-buildroot/sys-root --enable-shared=no --disable-xz --disable-xzdec --disable-lzmadec --disable-lzmainfo --disable-scripts --disable-doc
+            make -j$(nproc) install
+            popd
+            popd
+            echo "level=info msg=\"installed liblzma\" prefix=/windows-arm64-buildroot/sys-root"
+          else
+            echo "level=info msg=\"reusing cached liblzma\" prefix=/windows-arm64-buildroot/sys-root"
+          fi
+          if [ ! -f /windows-arm64-buildroot/sys-root/lib/libzstd.a ]; then
+            echo "level=info msg=\"building libzstd for windows/arm64\" version=1.5.7"
+            mkdir -p /tmp/zstd-dl /windows-arm64-buildroot/sys-root/lib
+            aria2c -x 16 -s 16 -d /tmp/zstd-dl -o zstd.tar.gz \
+              https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+            tar -xzf /tmp/zstd-dl/zstd.tar.gz -C /tmp/zstd-dl
+            make -C /tmp/zstd-dl/zstd-1.5.7/lib \
+              CC=aarch64-w64-mingw32-gcc \
+              AR=aarch64-w64-mingw32-ar \
+              RANLIB=aarch64-w64-mingw32-ranlib \
+              TARGET_SYSTEM=Windows \
+              OS=Windows_NT \
+              UNAME=Windows \
+              UNAME_TARGET_SYSTEM=Windows \
+              ZSTD_LEGACY_SUPPORT=0 \
+              ZSTD_NO_ASM=1 \
+              libzstd.a
+            cp -f /tmp/zstd-dl/zstd-1.5.7/lib/libzstd.a /windows-arm64-buildroot/sys-root/lib/libzstd.a
+            rm -rf /tmp/zstd-dl
+            echo "level=info msg=\"installed libzstd\" path=/windows-arm64-buildroot/sys-root/lib/libzstd.a"
+          else
+            echo "level=info msg=\"reusing cached libzstd\" path=/windows-arm64-buildroot/sys-root/lib/libzstd.a"
+          fi
+
+      - uses: actions/cache/save@v6
+        if: always() && steps.buildroots-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            /linux-armv7-buildroot/sys-root
+            /linux-aarch64-buildroot/sys-root
+            /darwin-amd64-buildroot/sys-root
+            /darwin-aarch64-buildroot/sys-root
+            /windows-arm64-buildroot/sys-root
+          key: ${{ runner.os }}-buildroots-${{ steps.xz-version.outputs.version }}-winarm64
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Add $GITHUB_WORKSPACE to git safe.directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - id: go-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
+
+      - name: Ensure windows/arm64 libzstd
+        env:
+          CC: aarch64-w64-mingw32-gcc
+          AR: aarch64-w64-mingw32-ar
+          RANLIB: aarch64-w64-mingw32-ranlib
+          WINDOWS_ARM64_SYSROOT: /windows-arm64-buildroot/sys-root
+        run: |
+          export PATH=/llvm-mingw/bin:$PATH
+          chmod +x scripts/prepare-gozstd-windows-arm64.sh
+          ./scripts/prepare-gozstd-windows-arm64.sh
+
+      - id: goreleaser-args
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" != "true" ]; then
+            echo "args=release --clean --snapshot --skip=publish" >> "$GITHUB_OUTPUT"
+            echo "level=info msg=\"goreleaser dry run\" publish=false"
+          else
+            echo "args=release --clean" >> "$GITHUB_OUTPUT"
+            echo "level=info msg=\"goreleaser publish run\" event=${{ github.event_name }}"
+          fi
+
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: latest
+          args: ${{ steps.goreleaser-args.outputs.args }}
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Verify release artifacts
+        run: |
+          echo "level=info msg=\"listing dist artifacts\""
+          find dist -type f -print | sort
+          missing=0
+          winarm=$(find dist -type f \( -name '*windows_arm64*' -o -name '*windows-arm64*' \) ! -name '*.json' | head -1)
+          if [ -z "$winarm" ]; then
+            echo "level=error msg=\"windows/arm64 artifact missing\" dir=dist"
+            missing=1
+          else
+            echo "level=info msg=\"windows/arm64 artifact ready\" path=$winarm"
+            file "$winarm" || true
+            ls -lh "$winarm"
+            case "$winarm" in
+              *.tar.gz|*.tgz)
+                inner=$(tar -tzf "$winarm" | grep -E '\.exe$' | head -1 || true)
+                if [ -n "$inner" ]; then
+                  tmp=$(mktemp -d)
+                  tar -xzf "$winarm" -C "$tmp" "$inner"
+                  echo "level=info msg=\"windows/arm64 binary type\" path=$inner type=$(file -b "$tmp/$inner")"
+                  echo "$(file -b "$tmp/$inner")" | grep -qi 'aarch64\|arm64\|aa64'
+                fi
+                ;;
+            esac
+          fi
+          avx2=$(find dist -type f -name '*amd64_avx2*' ! -name '*.json' | head -1)
+          if [ -z "$avx2" ]; then
+            echo "level=error msg=\"amd64 avx2 artifact missing\" dir=dist"
+            missing=1
+          else
+            echo "level=info msg=\"amd64 avx2 artifact ready\" path=$avx2"
+            ls -lh "$avx2"
+          fi
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch' && inputs.publish != 'true'
+        with:
+          name: dist
+          path: dist/
+
+      - uses: actions/cache/save@v6
+        if: always() && steps.go-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
