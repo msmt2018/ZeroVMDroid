@@ -7,6 +7,8 @@
 - [ROM 分区与 Guest 虚拟化技术手册](docs/architecture/rom-partition-virtualization-handbook.md)
 - [Guest 启动、实时渲染与 Session Activity 完整规划](docs/architecture/guest-display-runtime-session-activity-plan.md)
 - [DroidVM 上游源码研究与边界说明](docs/research/DROIDVM_RESEARCH_NOTES.md)
+- [多 Hypervisor 后端架构与 ARM64 设备能力模型（KVM / Gunyah / GZVM / AVF）](docs/architecture/multi-hypervisor-backend-architecture.md)
+- [上游源码清单、许可证与克隆导入说明](docs/development/UPSTREAM_SOURCE_ADDITIONS.md)
 
 
 **面向 Android 手机端的免 Root Android 虚拟化与兼容运行时**
