@@ -66,3 +66,5 @@ xxhash	https://github.com/Cyan4973/xxHash.git	xxHash fast non-cryptographic hash
 opencl-icd-loader-headers	https://github.com/KhronosGroup/OpenCL-ICD-Loader.git	Khronos OpenCL ICD loader; pair with OpenCL-Headers dependency
 mbedtls	https://github.com/Mbed-TLS/mbedtls.git	Mbed TLS cryptography and TLS library; dual Apache-2.0 OR GPL-2.0-or-later licensing
 opencl-headers	https://github.com/KhronosGroup/OpenCL-Headers.git	Khronos OpenCL C API headers paired with the ICD loader
+f2fs-tools	https://git.kernel.org/pub/scm/linux/kernel/git/jaegeuk/f2fs-tools.git	F2FS userspace tools: fsck.f2fs, dump.f2fs and mkfs.f2fs
+brotli	https://github.com/google/brotli.git	Brotli compression library used by Android OTA payload operations
