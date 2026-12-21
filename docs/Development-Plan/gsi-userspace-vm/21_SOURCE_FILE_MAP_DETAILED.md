@@ -244,3 +244,14 @@ The native source now includes `userspace-engine/include/zerodroid/userspace_eng
 ## 10. Graph-scoped dynamic symbol lookup
 
 `GuestLinker::resolve_symbol()` now searches an ordered `GuestLoadedObject` scope using GNU Hash first and SysV ELF Hash as fallback. It bounds symbol indices by the validated dynamic symbol count, validates symbol/string reads against readable `PT_LOAD` memory, ignores undefined/local/hidden/internal and unsupported IFUNC entries, handles absolute symbols, and gives strong definitions precedence over the first weak definition in scope. `GuestProcess::exec()` builds a resolver over the executable graph, interpreter graph, then the optional caller resolver, and applies it to relocations for both graphs. Symbol versioning, GNU unique semantics, TLS symbols, IFUNC, COPY relocations, Android namespace visibility and Bionic-specific lookup rules remain unsupported.
+
+## 10. Android linker namespace foundation
+
+The current native object graph implementation has explicit namespace configuration in
+`userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h` and
+`userspace-engine/src/guest_object_graph.cpp`. It supports namespace-local ordered
+search paths, explicit direct namespace links, namespace-qualified object identity,
+and per-object visible-object indices used by GuestProcess relocation. The current
+implementation is a foundation only: it does not yet parse Android linkerconfig files
+or implement every Bionic namespace rule, exported-library allowlists, SONAME aliases,
+permitted paths, isolated namespace behavior, or Android-version-specific defaults.
