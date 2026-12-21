@@ -115,7 +115,7 @@ std::vector<std::uint8_t> make_gnu_hash_aarch64_elf() {
     std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
 
     const std::uint32_t hash_header[4] = {1U, 1U, 1U, 5U};
-    const Elf64_Xword bloom = 0U;
+    const Elf64_Xword bloom = std::numeric_limits<Elf64_Xword>::max();
     const std::uint32_t bucket = 1U;
     const std::uint32_t chain = 1U;
     std::memcpy(image.data() + 0x1400U, hash_header, sizeof(hash_header));
@@ -498,6 +498,21 @@ int main() {
     assert(gnu_hash_info.ok());
     assert(gnu_hash_info.value.gnu_hash == 0x1400U);
     assert(gnu_hash_info.value.symbol_count == 2U);
+    std::vector<GuestLoadedObject> symbol_scope;
+    symbol_scope.push_back(GuestLoadedObject{
+        "/system/lib64/libsymbols.so",
+        std::move(loaded_gnu_hash.value),
+        gnu_hash_info.value,
+        {}
+    });
+    const auto resolved_foo = linker.resolve_symbol(
+        symbol_scope, "foo", STB_GLOBAL, STT_FUNC);
+    assert(resolved_foo.ok());
+    assert(!resolved_foo.value.weak);
+    assert(resolved_foo.value.address ==
+        symbol_scope[0].image.load_bias + 0x100U);
+    assert(!linker.resolve_symbol(
+        symbol_scope, "missing", STB_GLOBAL, STT_FUNC).ok());
 
     const auto dependency_root = make_dependency_aarch64_elf("libdep.so");
     MapGuestFileReader graph_reader({
