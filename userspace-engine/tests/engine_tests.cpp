@@ -183,6 +183,37 @@ std::vector<std::uint8_t> make_versioned_gnu_hash_aarch64_elf(
     return image;
 }
 
+std::vector<std::uint8_t> make_versioned_provider_with_invalid_relocation() {
+    std::vector<std::uint8_t> image =
+        make_versioned_gnu_hash_aarch64_elf("VER_1");
+    Elf64_Phdr dynamic{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&dynamic, image.data() + dynamic_header_offset, sizeof(dynamic));
+    dynamic.p_filesz = 12U * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    std::memcpy(image.data() + dynamic_header_offset, &dynamic, sizeof(dynamic));
+
+    Elf64_Dyn entries[12]{};
+    std::memcpy(entries, image.data() + 0x200U, 8U * sizeof(Elf64_Dyn));
+    entries[8].d_tag = DT_RELA;
+    entries[8].d_un.d_ptr = 0x1800U;
+    entries[9].d_tag = DT_RELASZ;
+    entries[9].d_un.d_val = sizeof(Elf64_Rela);
+    entries[10].d_tag = DT_RELAENT;
+    entries[10].d_un.d_val = sizeof(Elf64_Rela);
+    entries[11].d_tag = DT_NULL;
+    std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
+
+    Elf64_Rela invalid_relocation{};
+    invalid_relocation.r_offset = 0x3000U;
+    invalid_relocation.r_info = ELF64_R_INFO(0U, R_AARCH64_RELATIVE);
+    invalid_relocation.r_addend = 0x100U;
+    std::memcpy(image.data() + 0x1800U, &invalid_relocation,
+                sizeof(invalid_relocation));
+    return image;
+}
+
 std::vector<std::uint8_t> make_dependency_aarch64_elf(
     const std::string& dependency_name) {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
@@ -1015,6 +1046,33 @@ int main() {
         &missing_dependency_reader).ok());
     assert(graph_process.snapshot().state == GuestProcessState::Ready);
     assert(graph_process.snapshot().entry_point == graph_process_before_failure.entry_point);
+
+    GuestProcess graph_relocation_rollback_process(GuestProcessConfig{82U, {}, {}});
+    assert(graph_relocation_rollback_process.exec(
+        make_minimal_aarch64_elf(),
+        address_space,
+        {"/system/bin/previous-image"},
+        {}).ok());
+    const GuestProcessSnapshot before_graph_relocation_failure =
+        graph_relocation_rollback_process.snapshot();
+    MapGuestFileReader failing_relocation_reader({
+        {"/system/lib64/libdep.so",
+         make_versioned_provider_with_invalid_relocation()}
+    });
+    assert(!graph_relocation_rollback_process.exec(
+        make_versioned_symbol_relocation_root_aarch64_elf(),
+        address_space,
+        {"/system/bin/versioned-root"},
+        {},
+        {},
+        &failing_relocation_reader).ok());
+    const GuestProcessSnapshot after_graph_relocation_failure =
+        graph_relocation_rollback_process.snapshot();
+    assert(after_graph_relocation_failure.state == GuestProcessState::Ready);
+    assert(after_graph_relocation_failure.entry_point ==
+        before_graph_relocation_failure.entry_point);
+    assert(after_graph_relocation_failure.stack_pointer ==
+        before_graph_relocation_failure.stack_pointer);
 
     GuestObjectGraphOptions constrained_graph_options{};
     constrained_graph_options.maximum_objects = 1U;
