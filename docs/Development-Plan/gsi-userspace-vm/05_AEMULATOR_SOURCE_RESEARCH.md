@@ -100,3 +100,10 @@ Important evidence boundary: the audit confirms mechanisms present in source, no
 The complete Plus runner `trap2_base` switch has now been audited by syscall category in [10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md](10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md). The audit covers path/FD and metadata translation, Guest UID/GID/capability state, sockets/netlink, memory and kernel feature fallbacks, Binder/ashmem/ION/DMA heap/input ioctl paths, SELinux integration, BPF stand-ins, signal masks and raw errno behavior.
 
 The central architectural conclusion is unchanged: this is a compatibility layer inside a Host process, not a separate Guest kernel or namespace boundary. Several operations intentionally return synthetic success, and ordinary Host syscall pass-through remains subject to the Android app sandbox and Host SELinux. The document records these as risks and proposes explicit ZeroDroid EMULATE/REDIRECT/TRANSLATE/PASS_THROUGH/DENY/UNSUPPORTED policies. No runtime or compatibility test is claimed.
+
+
+## Fourth-stage process and thread runtime audit
+
+The process/thread review is recorded in [11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md](11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md). It traces the Plus runner's conditional clone/clone3 trapping, the restricted `kf_fork()` and `kf_clone3()` fallbacks in `native/guest64/kfeat.h`, the MADV_WIPEONFORK range table, native Host thread/TLS/futex/clear-tid/robust-list behavior, PID/TID visibility and SIGSYS signal-stack inheritance.
+
+The key boundary is that ordinary clone/thread and futex lifecycle operations remain Host-kernel behavior; the custom code only provides narrow compatibility fallbacks. It does not create a Guest PID namespace or a general Guest scheduler. The source audit identifies race, page-size, clone-flag, fork-state and signal-stack risks. No build or device test is claimed.
