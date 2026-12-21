@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <elf.h>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
