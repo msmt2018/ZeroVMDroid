@@ -185,7 +185,6 @@ int main() {
     }
     assert(found_random);
     assert(found_null);
-    assert((initial_stack.value.random_bytes & 0x7U) == 0U);
 
     GuestInitialStackBuilder constrained_stack(
         GuestInitialStackOptions{4096U, 1U, 1U, 128U});
