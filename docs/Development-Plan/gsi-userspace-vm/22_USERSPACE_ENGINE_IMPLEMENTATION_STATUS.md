@@ -186,3 +186,30 @@ Do not promote a file or subsystem to a later state without recorded evidence.
 - GNU hash tests now cover a real GNU hash chain, symbol lookup and strong-over-weak precedence.
 - `GuestInitialStackBuilder` NUL validation now uses the correct single-character NUL literal; earlier CI exposed a malformed multi-character literal warning.
 - The first graph-integration CI attempts failed at compile time due to a const symbol-count fallback and missing `<optional>` include. Both source issues have since been corrected. The current head has new CI runs queued/in progress; no current-head pass is claimed.
+
+
+### 2026-12-22 — Symbol lookup boundary and cross-object relocation tests
+
+The following changes supersede earlier statements in this document that describe
+cross-object symbol lookup as pending:
+
+- GuestLinker::resolve_symbol() validates non-absolute symbol addresses against
+  mapped PT_LOAD memory, including the complete non-zero st_size range. A
+  zero-sized symbol must still point inside a mapped load segment.
+- TLS and SHN_COMMON symbols are rejected explicitly; the runtime does not
+  pretend to provide TLS allocation or common-symbol resolution.
+- Tests cover strong-over-weak selection, weak-only fallback, out-of-range symbol
+  rejection, and TLS-symbol rejection.
+- A synthetic executable imports foo from libdep.so and applies an
+  R_AARCH64_GLOB_DAT relocation using the dependency graph resolver. The test
+  checks that the relocated value points at the dependency's mapped symbol address.
+
+Verification boundary:
+
+- Run 50842340384 succeeded for both Linux C++17 Debug and Release jobs,
+  including configure, build and CTest. Its tested head was
+  6aa361ff48bf81d76fd355ab991cb20f2b229688.
+- That successful run predates the symbol-address hardening and the new tests
+  recorded in this section. Those later commits require a new CI run; they are
+  not yet marked COMPILED or UNIT-TESTED.
+- Android NDK compilation, Android device execution and GSI boot remain unverified.
