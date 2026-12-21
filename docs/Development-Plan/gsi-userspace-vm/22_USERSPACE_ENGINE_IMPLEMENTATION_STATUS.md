@@ -166,3 +166,14 @@ Do not promote a file or subsystem to a later state without recorded evidence.
 - `GuestProcess::exec()` now loads dependency graphs through `GuestFileReader`, rejects nested `PT_INTERP`, relocates candidate objects, and commits the graph transactionally.
 - The external `GuestSymbolResolver` is still not a graph-aware resolver. Cross-object lookup, symbol precedence, GNU hash name lookup, and symbol versions remain pending.
 - The GNU hash fixture and GuestProcess graph integration tests have been added. Latest CI runs are pending; the earlier object-graph test run `50840655949` failed because its helper declaration was missing in that commit. The declaration correction run `50840679121` succeeded.
+
+
+### Graph-scoped symbol resolution update
+
+- `GuestLinker::resolve_symbol()` searches ordered object scopes using GNU Hash and SysV Hash.
+- Strong definitions take precedence over weak definitions; the first weak candidate is retained as fallback.
+- Symbol reads are bounded by validated symbol count and readable `PT_LOAD` memory.
+- `GuestProcess::exec()` resolves executable graph symbols first, interpreter graph symbols second, and the optional external resolver last.
+- Tests now cover GNU hash symbol-count derivation and lookup of a defined function symbol.
+- Unsupported: symbol versions, GNU unique, TLS, IFUNC execution, COPY relocations and Android linker namespace rules.
+- CI for GNU hash, process graph integration and cross-object lookup is pending at last check.
