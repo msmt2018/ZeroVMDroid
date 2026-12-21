@@ -292,3 +292,24 @@ Verification:
   latest test commit a31b552a0adfbdb17c72011d7326bd2e78620677 had not yet
   received a final CI result.
 - Android NDK, device runtime, actual GSI linking and boot remain unverified.
+
+
+### 2026-12-22 — Graph relocation rollback and version-index uniqueness
+
+- Version requirement indices are now globally unique within one DT_VERNEED
+  metadata set; duplicate indices across separate dependency records are rejected.
+- Added a GuestProcess integration test in which the executable successfully
+  resolves and stages a versioned dependency relocation, but a later dependency
+  contains an invalid relocation target. The exec transaction must fail while
+  preserving the previously committed process entry point and stack pointer.
+- This verifies candidate-graph rollback across a later-object relocation failure;
+  it does not imply that individual Guest mappings are isolated from the host.
+
+Verification:
+
+- CI run 50876045967 passed Linux C++17 Debug and Release for the code through
+  c12aad6079b065f1da68915210ac5ea6f6f0c02f.
+- Runs 50877765844, 50877791837, 50877812182 and 50877884380 were still in
+  progress at the last query. The newer rollback integration test commit
+  52ccc88688e7dfe32f1f2c8bdc3a3ec1d28d60c1 is not yet verified by CI.
+- Android NDK/device/GSI validation remains outstanding.
