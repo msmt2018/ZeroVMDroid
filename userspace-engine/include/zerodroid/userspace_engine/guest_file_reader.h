@@ -9,6 +9,8 @@
 
 namespace zerodroid::userspace {
 
+// Implementations must resolve paths only inside the Guest VFS root, apply
+// Guest symlink semantics without exposing Host paths, and enforce maximum_bytes.
 class GuestFileReader {
 public:
     virtual ~GuestFileReader() = default;
