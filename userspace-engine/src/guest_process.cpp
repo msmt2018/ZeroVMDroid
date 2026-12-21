@@ -45,7 +45,7 @@ EngineResult<GuestObjectGraph> make_single_object_graph(
     GuestElfDynamicInfo dynamic_info) {
     GuestObjectGraph graph{};
     graph.objects.push_back(GuestLoadedObject{
-        path, std::move(image), std::move(dynamic_info), {}
+        path, std::move(image), std::move(dynamic_info), {}, "default", {0U}
     });
     graph.root_index = 0U;
     graph.total_file_bytes = bytes.size();
@@ -219,40 +219,75 @@ EngineError GuestProcess::exec(
         }
     }
 
-    const GuestSymbolResolver graph_resolver =
-        [this, &executable_graph, &interpreter_graph, &resolver](
-            const std::string& symbol_name,
-            std::uint8_t binding,
-            std::uint8_t type,
-            const std::string& version) -> EngineResult<GuestResolvedSymbol> {
-            auto resolved = linker_.resolve_symbol(
-                executable_graph.value.objects, symbol_name, binding, type, version);
-            if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
-                return resolved;
+    const auto make_scope = [](const GuestObjectGraph& graph, std::size_t requester) {
+        std::vector<GuestLoadedObject> scope;
+        if (requester >= graph.objects.size()) {
+            return scope;
+        }
+        const std::vector<std::size_t>& indices =
+            graph.objects[requester].visible_object_indices;
+        scope.reserve(indices.size());
+        for (const std::size_t index : indices) {
+            if (index < graph.objects.size()) {
+                scope.push_back(graph.objects[index]);
             }
-            if (interpreter_graph.has_value()) {
-                resolved = linker_.resolve_symbol(
-                    interpreter_graph->objects, symbol_name, binding, type, version);
+        }
+        if (scope.empty() && graph.root_index < graph.objects.size()) {
+            scope.push_back(graph.objects[graph.root_index]);
+        }
+        return scope;
+    };
+    const auto make_graph_resolver = [this, &resolver](
+        std::vector<GuestLoadedObject> primary_scope,
+        std::vector<GuestLoadedObject> secondary_scope) {
+        return GuestSymbolResolver(
+            [this, primary_scope = std::move(primary_scope),
+             secondary_scope = std::move(secondary_scope), &resolver](
+                const std::string& symbol_name,
+                std::uint8_t binding,
+                std::uint8_t type,
+                const std::string& version) -> EngineResult<GuestResolvedSymbol> {
+                auto resolved = linker_.resolve_symbol(
+                    primary_scope, symbol_name, binding, type, version);
                 if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
                     return resolved;
                 }
-            }
-            if (resolver) {
-                return resolver(symbol_name, binding, type, version);
-            }
-            return resolved;
-        };
+                if (!secondary_scope.empty()) {
+                    resolved = linker_.resolve_symbol(
+                        secondary_scope, symbol_name, binding, type, version);
+                    if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
+                        return resolved;
+                    }
+                }
+                if (resolver) {
+                    return resolver(symbol_name, binding, type, version);
+                }
+                return resolved;
+            });
+    };
+    const std::vector<GuestLoadedObject> executable_root_scope =
+        make_scope(executable_graph.value, executable_graph.value.root_index);
+    const std::vector<GuestLoadedObject> interpreter_root_scope =
+        interpreter_graph.has_value()
+            ? make_scope(*interpreter_graph, interpreter_graph->root_index)
+            : std::vector<GuestLoadedObject>{};
 
     if (interpreter_graph.has_value()) {
-        for (GuestLoadedObject& object : interpreter_graph->objects) {
-            const EngineError relocation = linker_.relocate(object.image, graph_resolver);
+        for (std::size_t index = 0U; index < interpreter_graph->objects.size(); ++index) {
+            GuestLoadedObject& object = interpreter_graph->objects[index];
+            GuestSymbolResolver object_resolver = make_graph_resolver(
+                make_scope(*interpreter_graph, index), executable_root_scope);
+            const EngineError relocation = linker_.relocate(object.image, object_resolver);
             if (!relocation.ok()) {
                 return fail_exec(previous_state, relocation);
             }
         }
     }
-    for (GuestLoadedObject& object : executable_graph.value.objects) {
-        const EngineError relocation = linker_.relocate(object.image, graph_resolver);
+    for (std::size_t index = 0U; index < executable_graph.value.objects.size(); ++index) {
+        GuestLoadedObject& object = executable_graph.value.objects[index];
+        GuestSymbolResolver object_resolver = make_graph_resolver(
+            make_scope(executable_graph.value, index), interpreter_root_scope);
+        const EngineError relocation = linker_.relocate(object.image, object_resolver);
         if (!relocation.ok()) {
             return fail_exec(previous_state, relocation);
         }
