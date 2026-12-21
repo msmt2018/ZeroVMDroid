@@ -537,6 +537,25 @@ int main() {
     assert(strong_override.value.address ==
         weak_then_strong_scope[1].image.load_bias + 0x100U);
 
+    auto weak_only_image = relocation_loader.load(
+        make_gnu_hash_aarch64_elf(STB_WEAK), address_space);
+    assert(weak_only_image.ok());
+    const auto weak_only_info = linker.inspect(weak_only_image.value);
+    assert(weak_only_info.ok());
+    std::vector<GuestLoadedObject> weak_only_scope;
+    weak_only_scope.push_back(GuestLoadedObject{
+        "/system/lib64/libweak-only.so",
+        std::move(weak_only_image.value),
+        weak_only_info.value,
+        {}
+    });
+    const auto weak_fallback = linker.resolve_symbol(
+        weak_only_scope, "foo", STB_GLOBAL, STT_FUNC);
+    assert(weak_fallback.ok());
+    assert(weak_fallback.value.weak);
+    assert(weak_fallback.value.address ==
+        weak_only_scope[0].image.load_bias + 0x100U);
+
     const auto dependency_root = make_dependency_aarch64_elf("libdep.so");
     MapGuestFileReader graph_reader({
         {"/system/lib64/libdep.so", make_minimal_aarch64_elf()}
