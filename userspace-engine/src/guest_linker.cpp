@@ -997,8 +997,31 @@ EngineError GuestLinker::relocate(
                                 "local symbol relocation result overflows"};
                     }
                 } else {
+                    std::string required_version;
+                    if (!info.symbol_version_indices.empty()) {
+                        const std::uint16_t raw_version =
+                            info.symbol_version_indices[static_cast<std::size_t>(symbol_index)];
+                        const std::uint16_t version_index =
+                            static_cast<std::uint16_t>(raw_version & 0x7fffU);
+                        if (version_index > 1U) {
+                            const auto requirement = std::find_if(
+                                info.version_requirements.begin(),
+                                info.version_requirements.end(),
+                                [version_index](const GuestElfVersionRequirement& value) {
+                                    return value.index == version_index;
+                                });
+                            if (requirement == info.version_requirements.end()) {
+                                return {EngineErrorCode::InvalidArgument,
+                                        "relocation references an unresolved ELF symbol version"};
+                            }
+                            required_version = requirement->name;
+                        }
+                    }
                     auto resolved = resolver(
-                        name.value, symbol_binding, ELF64_ST_TYPE(symbol.st_info));
+                        name.value,
+                        symbol_binding,
+                        ELF64_ST_TYPE(symbol.st_info),
+                        required_version);
                     if (!resolved.ok()) {
                         if (symbol_binding != STB_WEAK) {
                             return resolved.error;
@@ -1071,7 +1094,8 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
     const std::vector<GuestLoadedObject>& scope,
     const std::string& name,
     std::uint8_t requested_binding,
-    std::uint8_t requested_type) const {
+    std::uint8_t requested_type,
+    const std::string& requested_version) const {
     static_cast<void>(requested_binding);
     if (name.empty() || name.find('\0') != std::string::npos) {
         return EngineResult<GuestResolvedSymbol>::failure(
@@ -1152,6 +1176,46 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
             }
             if (symbol_name.value != name) {
                 return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+            }
+            std::uint16_t raw_version = 1U;
+            if (!info.symbol_version_indices.empty()) {
+                raw_version = info.symbol_version_indices[
+                    static_cast<std::size_t>(symbol_index)];
+            }
+            const std::uint16_t version_index =
+                static_cast<std::uint16_t>(raw_version & 0x7fffU);
+            if (!requested_version.empty()) {
+                if (version_index <= 1U) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::success(
+                        std::nullopt);
+                }
+                const auto definition = std::find_if(
+                    info.version_definitions.begin(),
+                    info.version_definitions.end(),
+                    [version_index, &requested_version](
+                        const GuestElfVersionDefinition& value) {
+                        return value.index == version_index &&
+                               value.name == requested_version;
+                    });
+                if (definition == info.version_definitions.end()) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::success(
+                        std::nullopt);
+                }
+            } else if (version_index > 1U && (raw_version & 0x8000U) != 0U) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::success(
+                    std::nullopt);
+            } else if (version_index > 1U) {
+                const auto definition = std::find_if(
+                    info.version_definitions.begin(),
+                    info.version_definitions.end(),
+                    [version_index](const GuestElfVersionDefinition& value) {
+                        return value.index == version_index;
+                    });
+                if (definition == info.version_definitions.end()) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "provider symbol references an unknown ELF version definition");
+                }
             }
             if (type == STT_TLS || symbol.st_shndx == SHN_COMMON) {
                 return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
