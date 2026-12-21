@@ -191,3 +191,32 @@ trap syscalls, load GSI files, boot Android, implement Binder or render a Guest
 display. See
 [`22_USERSPACE_ENGINE_IMPLEMENTATION_STATUS.md`](22_USERSPACE_ENGINE_IMPLEMENTATION_STATUS.md)
 for exact implementation limits and the next gates.
+
+
+## 7. First ZeroDroid native implementation
+
+The following actual paths now exist as ZeroDroid-owned C++ source under
+`userspace-engine/`. Their state is SOURCE-WRITTEN until CI evidence is
+recorded; they are not yet a running Guest execution engine.
+
+| Actual path | Responsibility | State |
+|---|---|---|
+| `userspace-engine/CMakeLists.txt` | Standalone C++17 library and CTest build | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Runtime, error, FD and syscall types | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD ownership API | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_fd_table.cpp` | FD install, duplicate, lookup, close and teardown | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle | SOURCE-WRITTEN |
+| `userspace-engine/src/runtime_instance.cpp` | Runtime lifecycle state machine | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit syscall handler registry | SOURCE-WRITTEN |
+| `userspace-engine/src/syscall_dispatcher.cpp` | Fail-closed syscall dispatch | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_memory.h` | Move-only Guest mapping ownership and bounded access | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_memory.cpp` | mmap/mprotect/munmap implementation | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_elf_loader.h` | ELF load configuration and image result | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_elf_loader.cpp` | ELF64 ET_DYN validation and PT_LOAD loader | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_arm64_abi.h` | ARM64 register and initial-stack ABI types | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_arm64_abi.cpp` | AArch64 Host gate and entry validation | SOURCE-WRITTEN |
+| `userspace-engine/tests/engine_tests.cpp` | Runtime, FD, memory and synthetic ELF tests | SOURCE-WRITTEN |
+| `userspace-engine/README.md` | Build and execution boundary | SOURCE-WRITTEN |
+
+See `22_USERSPACE_ENGINE_IMPLEMENTATION_STATUS.md` for exact loader
+limitations, verification evidence and next gates.
