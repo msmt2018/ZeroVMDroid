@@ -16,6 +16,21 @@ struct GuestElfDependency final {
     std::string name;
 };
 
+struct GuestElfVersionDefinition final {
+    std::uint16_t index{0U};
+    std::uint16_t flags{0U};
+    std::uint32_t hash{0U};
+    std::string name;
+};
+
+struct GuestElfVersionRequirement final {
+    std::uint16_t index{0U};
+    std::uint16_t flags{0U};
+    std::uint32_t hash{0U};
+    std::string file;
+    std::string name;
+};
+
 struct GuestElfDynamicInfo final {
     std::vector<GuestElfDependency> dependencies;
     std::uint64_t string_table{0U};
@@ -25,6 +40,14 @@ struct GuestElfDynamicInfo final {
     std::uint64_t sysv_hash{0U};
     std::uint64_t gnu_hash{0U};
     std::uint64_t symbol_count{0U};
+    std::uint64_t symbol_version_table{0U};
+    std::uint64_t version_definition_table{0U};
+    std::uint64_t version_definition_count{0U};
+    std::uint64_t version_requirement_table{0U};
+    std::uint64_t version_requirement_count{0U};
+    std::vector<std::uint16_t> symbol_version_indices;
+    std::vector<GuestElfVersionDefinition> version_definitions;
+    std::vector<GuestElfVersionRequirement> version_requirements;
     std::uint64_t rela_table{0U};
     std::uint64_t rela_size{0U};
     std::uint64_t rela_entry_size{0U};
