@@ -230,8 +230,8 @@ No gate is marked passed by this audit.
 
 ## 11. Next source-review sequence
 
-1. Trace `execve` and `execveat` through `do_exec()`, runner re-exec, ELF loader, PT_INTERP and linker entry.
-2. Establish exactly which environment, file descriptors, virtual identity and daemon sockets survive process replacement.
-3. Verify seccomp filter inheritance and the `AEMU64_F` no-reinstall mechanism across the runner re-exec path.
-4. Audit the assembly `enter_guest` and stack-switch implementation, then compare the baseline runner's process path.
+1. The execve/execveat, runner re-exec, ELF loader, PT_INTERP, environment, FD inheritance and seccomp persistence review is complete in [12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md](12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md).
+2. Locate and audit the actual assembly `enter_guest` implementation and verify the AArch64 entry ABI.
+3. Audit `kf_close_range()` and FD ownership/close semantics, including CLOEXEC and unshare flags.
+4. Trace Guest dynamic linker and Bionic startup requirements against official Android GSI releases.
 5. Convert the findings into ZeroDroid process/runtime contracts and tests before implementation.
