@@ -114,3 +114,10 @@ The key boundary is that ordinary clone/thread and futex lifecycle operations re
 The complete source-path review is recorded in [12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md](12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md). It traces the Plus runner's execve/execveat traps, runner re-exec, argv/environment reconstruction, FD/CLOEXEC inheritance, ELF64 mapping, PT_INTERP and linker fallback, Guest initial stack/auxv construction, and seccomp persistence via the inherited filter plus the `AEMU64_F` marker.
 
 The main findings are that exec is implemented by re-executing the runner rather than directly replacing the process with a Guest ELF; Plus execveat support is partial; the ELF loader has substantial validation and page-size gaps; and the filter survives Host exec while the marker only suppresses reinstall. The actual `enter_guest` assembly body was not inspected in this pass. No build, device run or compatibility result is claimed.
+
+
+## Sixth-stage Guest entry assembly and AArch64 ABI audit
+
+The assembly review is recorded in [13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md](13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md). It inspects both baseline and Plus `start.S`: process `_start`, the raw syscall wrapper `sc`, Guest transfer `enter_guest`, and the Plus-only private signal-stack helper `on_stack`. The core entry transfer is unchanged between the snapshots; Plus adds the SIGSYS stack-switch helper.
+
+The review confirms a 16-byte-aligned synthetic Guest SP is constructed by C and installed by assembly, x0–x3/x29/x30 are cleared, and control branches to the loaded entry. The stub does not initialize TPIDR_EL0 and leaves other registers/architectural state unspecified; Bionic linker startup must establish Guest TLS. No final disassembly, build, device execution or ABI validation is claimed.
