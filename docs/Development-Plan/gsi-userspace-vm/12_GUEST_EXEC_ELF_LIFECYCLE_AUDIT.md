@@ -316,7 +316,7 @@ No gate is marked passed by this source audit.
 ## 14. Next review sequence
 
 1. The actual `start.S` implementation of `enter_guest`, `sc`, `_start` and Plus `on_stack` is audited in [13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md](13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md); final disassembly and runtime ABI tests remain pending.
-2. Audit `kf_close_range()` and FD ownership/close semantics, including CLOEXEC and unshare flags.
+2. The `kf_close_range()`, CLOEXEC, UNSHARE, close/dup3, Binder descriptor and SCM_RIGHTS lifecycle audit is complete in [14_GUEST_FD_LIFECYCLE_AND_CLOSE_RANGE_AUDIT.md](14_GUEST_FD_LIFECYCLE_AND_CLOSE_RANGE_AUDIT.md).
 3. Trace the Guest dynamic linker and Bionic startup expectations against official Android GSI releases.
 4. Convert the findings into ZeroDroid's hardened exec transaction, ELF parser and runtime-state contracts.
 5. Execute the validation matrix on real Android devices; source review alone does not establish runtime compatibility.
