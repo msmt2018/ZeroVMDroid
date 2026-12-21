@@ -4,7 +4,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <utility>
-#include <vector>
+#include <unordered_map>
 
 namespace zerodroid::userspace {
 
@@ -40,7 +40,7 @@ EngineResult<GuestFd> GuestFdTable::install(HostFd owned_host_fd, bool close_on_
     if (guest_fd == kInvalidGuestFd) {
         return EngineResult<GuestFd>::failure(
             EngineErrorCode::ResourceExhausted,
-            "guest descriptor table is full"
+            "guest descriptor table is full; caller retains host descriptor ownership"
         );
     }
 
@@ -49,7 +49,7 @@ EngineResult<GuestFd> GuestFdTable::install(HostFd owned_host_fd, bool close_on_
     } catch (...) {
         return EngineResult<GuestFd>::failure(
             EngineErrorCode::ResourceExhausted,
-            "unable to allocate guest descriptor entry"
+            "unable to allocate guest descriptor entry; caller retains host descriptor ownership"
         );
     }
 
@@ -76,7 +76,7 @@ EngineResult<GuestFd> GuestFdTable::duplicate(GuestFd source, bool close_on_exec
 
     const GuestFd guest_fd = allocate_guest_fd_locked();
     if (guest_fd == kInvalidGuestFd) {
-        ::close(duplicated_fd);
+        static_cast<void>(::close(duplicated_fd));
         return EngineResult<GuestFd>::failure(
             EngineErrorCode::ResourceExhausted,
             "guest descriptor table is full"
@@ -86,7 +86,7 @@ EngineResult<GuestFd> GuestFdTable::duplicate(GuestFd source, bool close_on_exec
     try {
         entries_.emplace(guest_fd, Entry{duplicated_fd, close_on_exec_flag});
     } catch (...) {
-        ::close(duplicated_fd);
+        static_cast<void>(::close(duplicated_fd));
         return EngineResult<GuestFd>::failure(
             EngineErrorCode::ResourceExhausted,
             "unable to allocate duplicated guest descriptor entry"
@@ -127,38 +127,36 @@ EngineError GuestFdTable::close(GuestFd guest_fd) {
 }
 
 void GuestFdTable::close_on_exec() noexcept {
-    std::vector<HostFd> descriptors;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        for (auto it = entries_.begin(); it != entries_.end();) {
-            if (it->second.close_on_exec) {
-                descriptors.push_back(it->second.host_fd);
-                it = entries_.erase(it);
-            } else {
-                ++it;
+    for (;;) {
+        HostFd host_fd = kInvalidHostFd;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            const auto it = std::find_if(
+                entries_.begin(),
+                entries_.end(),
+                [](const auto& entry) { return entry.second.close_on_exec; }
+            );
+            if (it == entries_.end()) {
+                break;
             }
+            host_fd = it->second.host_fd;
+            entries_.erase(it);
         }
-    }
-    for (const HostFd fd : descriptors) {
-        if (fd >= 0) {
-            static_cast<void>(::close(fd));
+        if (host_fd >= 0) {
+            static_cast<void>(::close(host_fd));
         }
     }
 }
 
 void GuestFdTable::close_all() noexcept {
-    std::vector<HostFd> descriptors;
+    std::unordered_map<GuestFd, Entry> detached;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        descriptors.reserve(entries_.size());
-        for (const auto& entry : entries_) {
-            descriptors.push_back(entry.second.host_fd);
-        }
-        entries_.clear();
+        detached.swap(entries_);
     }
-    for (const HostFd fd : descriptors) {
-        if (fd >= 0) {
-            static_cast<void>(::close(fd));
+    for (const auto& entry : detached) {
+        if (entry.second.host_fd >= 0) {
+            static_cast<void>(::close(entry.second.host_fd));
         }
     }
 }
