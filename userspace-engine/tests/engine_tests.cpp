@@ -428,6 +428,30 @@ std::vector<std::uint8_t> make_relocatable_aarch64_elf() {
     return image;
 }
 
+std::vector<std::uint8_t> make_relro_relocatable_aarch64_elf() {
+    std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
+    Elf64_Ehdr header{};
+    std::memcpy(&header, image.data(), sizeof(header));
+    header.e_phnum = 4U;
+    std::memcpy(image.data(), &header, sizeof(header));
+
+    Elf64_Phdr relro{};
+    relro.p_type = PT_GNU_RELRO;
+    relro.p_flags = PF_R;
+    relro.p_offset = 0x1000U;
+    relro.p_vaddr = 0x1000U;
+    relro.p_filesz = 0x1000U;
+    relro.p_memsz = 0x1000U;
+    relro.p_align = 4096U;
+    const std::size_t relro_header_offset =
+        sizeof(Elf64_Ehdr) + 3U * sizeof(Elf64_Phdr);
+    std::memcpy(
+        image.data() + relro_header_offset,
+        &relro,
+        sizeof(relro));
+    return image;
+}
+
 }  // namespace
 
 int main() {
@@ -586,6 +610,39 @@ int main() {
         0x1200U, &relocated_value, sizeof(relocated_value)).ok());
     assert(relocated_value ==
         static_cast<std::uint64_t>(loaded_relocation_image.value.load_bias) + 0x1234U);
+
+    auto loaded_relro_image = relocation_loader.load(
+        make_relro_relocatable_aarch64_elf(), address_space);
+    assert(loaded_relro_image.ok());
+    const auto relro_dynamic_info = linker.inspect(loaded_relro_image.value);
+    assert(relro_dynamic_info.ok());
+    assert(relro_dynamic_info.value.relro_size == 0x1000U);
+    assert(linker.relocate(loaded_relro_image.value).ok());
+    assert(loaded_relro_image.value.relro_applied);
+    std::uint64_t relro_relocated_value = 0U;
+    assert(loaded_relro_image.value.memory.read(
+        0x1200U, &relro_relocated_value, sizeof(relro_relocated_value)).ok());
+    assert(relro_relocated_value ==
+        static_cast<std::uint64_t>(loaded_relro_image.value.load_bias) + 0x1234U);
+    assert(!linker.relocate(loaded_relro_image.value).ok());
+
+    auto invalid_relro_bytes = make_relro_relocatable_aarch64_elf();
+    Elf64_Phdr invalid_relro{};
+    const std::size_t relro_header_offset =
+        sizeof(Elf64_Ehdr) + 3U * sizeof(Elf64_Phdr);
+    std::memcpy(
+        &invalid_relro,
+        invalid_relro_bytes.data() + relro_header_offset,
+        sizeof(invalid_relro));
+    invalid_relro.p_vaddr = 0x3000U;
+    std::memcpy(
+        invalid_relro_bytes.data() + relro_header_offset,
+        &invalid_relro,
+        sizeof(invalid_relro));
+    auto loaded_invalid_relro = relocation_loader.load(
+        invalid_relro_bytes, address_space);
+    assert(loaded_invalid_relro.ok());
+    assert(!linker.inspect(loaded_invalid_relro.value).ok());
 
     std::vector<std::uint8_t> unsupported_rel_image = relocation_image;
     Elf64_Dyn unsupported_rel_tag{};
