@@ -87,3 +87,9 @@ The Plus tree includes a dedicated `aemuseld` daemon and aemusel library interfa
 6. Compare AEmulator-main versus Plus changes using blob SHA and content diffs.
 7. Audit tests, build flags, ABI targets, NDK requirements and native dependencies.
 8. Run static analysis and build/test only in a controlled environment; no build execution is claimed in this audit.
+
+## Second-stage execution audit
+
+The first focused execution-path audit is recorded in [09_NATIVE_ARM64_SECCOMP_SIGSYS_AUDIT.md](09_NATIVE_ARM64_SECCOMP_SIGSYS_AUDIT.md). It inspects the Plus runner's BPF filter construction, IP-based runner/Guest distinction, syscall trap set, filter installation, SIGSYS register dispatch, private handler stack pool, signal-action mediation and initial ELF loader.
+
+Important evidence boundary: the audit confirms mechanisms present in source, not a successful build, real-device run, security proof or Android 8–18 compatibility result. The next source pass is the complete `trap2_base` syscall path, followed by clone/thread/TLS/futex and exec inheritance.
