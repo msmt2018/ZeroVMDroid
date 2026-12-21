@@ -225,21 +225,22 @@ EngineError GuestProcess::exec(
         [this, &executable_graph, &interpreter_graph, &resolver](
             const std::string& symbol_name,
             std::uint8_t binding,
-            std::uint8_t type) -> EngineResult<GuestResolvedSymbol> {
+            std::uint8_t type,
+            const std::string& version) -> EngineResult<GuestResolvedSymbol> {
             auto resolved = linker_.resolve_symbol(
-                executable_graph.value.objects, symbol_name, binding, type);
+                executable_graph.value.objects, symbol_name, binding, type, version);
             if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
                 return resolved;
             }
             if (interpreter_graph.has_value()) {
                 resolved = linker_.resolve_symbol(
-                    interpreter_graph->objects, symbol_name, binding, type);
+                    interpreter_graph->objects, symbol_name, binding, type, version);
                 if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
                     return resolved;
                 }
             }
             if (resolver) {
-                return resolver(symbol_name, binding, type);
+                return resolver(symbol_name, binding, type, version);
             }
             return resolved;
         };
