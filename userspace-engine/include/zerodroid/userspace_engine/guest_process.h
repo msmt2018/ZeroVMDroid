@@ -3,7 +3,7 @@
 #include "zerodroid/userspace_engine/engine_types.h"
 #include "zerodroid/userspace_engine/guest_initial_stack.h"
 #include "zerodroid/userspace_engine/guest_file_reader.h"
-#include "zerodroid/userspace_engine/guest_linker.h"
+#include "zerodroid/userspace_engine/guest_object_graph.h"
 
 #include <cstdint>
 #include <memory>
@@ -28,6 +28,8 @@ struct GuestProcessConfig final {
     GuestElfLoadOptions elf_options{};
     GuestInitialStackOptions stack_options{};
     std::size_t maximum_interpreter_size{256U * 1024U * 1024U};
+    GuestObjectGraphOptions object_graph_options{};
+    GuestLinkerOptions linker_options{};
 };
 
 struct GuestProcessSnapshot final {
@@ -59,14 +61,15 @@ public:
 
 private:
     struct Image final {
-        LoadedGuestElf executable;
-        std::optional<LoadedGuestElf> interpreter;
+        GuestObjectGraph executable_graph;
+        std::optional<GuestObjectGraph> interpreter_graph;
         GuestInitialStack initial_stack;
     };
 
     GuestProcessConfig config_;
     GuestElfLoader elf_loader_;
     GuestLinker linker_;
+    GuestObjectGraphLoader object_graph_loader_;
     GuestInitialStackBuilder stack_builder_;
     mutable std::mutex state_mutex_;
     std::mutex exec_mutex_;
