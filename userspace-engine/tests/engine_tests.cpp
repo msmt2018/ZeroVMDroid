@@ -722,8 +722,25 @@ int main() {
     assert(version_match.ok());
     assert(!linker.resolve_symbol(
         versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC, "VER_2").ok());
-    assert(!linker.resolve_symbol(
-        versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC).ok() == false);
+    assert(linker.resolve_symbol(
+        versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC).ok());
+
+    auto malformed_version_image_bytes =
+        make_versioned_gnu_hash_aarch64_elf("VER_1");
+    Elf64_Verdef malformed_definition{};
+    std::memcpy(
+        &malformed_definition,
+        malformed_version_image_bytes.data() + 0x1720U,
+        sizeof(malformed_definition));
+    malformed_definition.vd_next = sizeof(Elf64_Verdef);
+    std::memcpy(
+        malformed_version_image_bytes.data() + 0x1720U,
+        &malformed_definition,
+        sizeof(malformed_definition));
+    auto malformed_version_image = relocation_loader.load(
+        malformed_version_image_bytes, address_space);
+    assert(malformed_version_image.ok());
+    assert(!linker.inspect(malformed_version_image.value).ok());
 
     auto invalid_symbol_image_bytes = make_gnu_hash_aarch64_elf();
     Elf64_Sym invalid_symbol{};
