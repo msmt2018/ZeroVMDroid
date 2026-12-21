@@ -122,6 +122,31 @@ bool writable_range(
     return false;
 }
 
+bool load_segment_range(
+    const LoadedGuestElf& image,
+    std::uint64_t address,
+    std::uint64_t size) noexcept {
+    if (address < image.load_bias) {
+        return false;
+    }
+    const std::uint64_t virtual_address = address - image.load_bias;
+    for (const GuestElfLoadSegment& segment : image.load_segments) {
+        if (segment.type != PT_LOAD) {
+            continue;
+        }
+        std::uint64_t segment_end = 0U;
+        if (add_overflow(segment.virtual_address, segment.memory_size, segment_end)) {
+            return false;
+        }
+        if (virtual_address >= segment.virtual_address &&
+            virtual_address < segment_end &&
+            size <= segment_end - virtual_address) {
+            return true;
+        }
+    }
+    return false;
+}
+
 EngineError read_guest(
     const LoadedGuestElf& image,
     std::uint64_t address,
@@ -836,12 +861,26 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
             if (symbol_name.value != name) {
                 return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
             }
-            std::uint64_t resolved_address = symbol.st_value;
-            if (symbol.st_shndx != SHN_ABS &&
-                add_overflow(static_cast<std::uint64_t>(image.load_bias),
-                             symbol.st_value, resolved_address)) {
+            if (type == STT_TLS || symbol.st_shndx == SHN_COMMON) {
                 return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
-                    EngineErrorCode::InvalidArgument, "resolved Guest symbol address overflows");
+                    EngineErrorCode::InvalidArgument,
+                    "TLS and common symbols are not supported by this Guest linker");
+            }
+            std::uint64_t resolved_address = symbol.st_value;
+            if (symbol.st_shndx != SHN_ABS) {
+                if (add_overflow(static_cast<std::uint64_t>(image.load_bias),
+                                 symbol.st_value, resolved_address)) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "resolved Guest symbol address overflows");
+                }
+                const std::uint64_t required_size =
+                    symbol.st_size == 0U ? 1U : symbol.st_size;
+                if (!load_segment_range(image, resolved_address, required_size)) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "resolved Guest symbol is outside mapped PT_LOAD memory");
+                }
             }
             return EngineResult<std::optional<GuestResolvedSymbol>>::success(
                 GuestResolvedSymbol{
