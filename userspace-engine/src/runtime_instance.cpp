@@ -47,7 +47,7 @@ EngineError RuntimeInstance::resume() {
     return EngineError::success();
 }
 
-EngineError RuntimeInstance::stop() noexcept {
+EngineError RuntimeInstance::stop() {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (state_ == RuntimeState::Stopped) {
@@ -66,7 +66,7 @@ EngineError RuntimeInstance::stop() noexcept {
     return EngineError::success();
 }
 
-EngineError RuntimeInstance::fail(std::string reason) noexcept {
+EngineError RuntimeInstance::fail(std::string reason) {
     {
         std::lock_guard<std::mutex> lock(mutex_);
         if (state_ == RuntimeState::Stopped || state_ == RuntimeState::Stopping) {
