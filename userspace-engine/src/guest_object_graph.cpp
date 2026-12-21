@@ -101,9 +101,11 @@ private:
     GuestObjectGraph graph_;
     std::map<std::string, std::size_t> object_indices_;
 
-    EngineResult<std::vector<std::uint8_t>> read_dependency(const std::string& name) const {
+    using DependencyFile = std::pair<std::string, std::vector<std::uint8_t>>;
+
+    EngineResult<DependencyFile> read_dependency(const std::string& name) const {
         if (!valid_dependency_name(name)) {
-            return EngineResult<std::vector<std::uint8_t>>::failure(
+            return EngineResult<DependencyFile>::failure(
                 EngineErrorCode::InvalidArgument,
                 "DT_NEEDED entry must be a plain library filename");
         }
@@ -114,21 +116,22 @@ private:
         for (const std::string& directory : options_.library_search_paths) {
             auto candidate = join_library_path(directory, name);
             if (!candidate.ok()) {
-                return EngineResult<std::vector<std::uint8_t>>::failure(
+                return EngineResult<DependencyFile>::failure(
                     candidate.error.code, candidate.error.message);
             }
             auto bytes = file_reader_.read_file(candidate.value, options_.maximum_object_bytes);
             if (bytes.ok()) {
                 if (bytes.value.empty() || bytes.value.size() > options_.maximum_object_bytes) {
-                    return EngineResult<std::vector<std::uint8_t>>::failure(
+                    return EngineResult<DependencyFile>::failure(
                         EngineErrorCode::ResourceExhausted,
                         "Guest dependency is empty or exceeds per-object byte limit");
                 }
-                return bytes;
+                return EngineResult<DependencyFile>::success(
+                    DependencyFile{std::move(candidate.value), std::move(bytes.value)});
             }
             last_error = bytes.error;
         }
-        return EngineResult<std::vector<std::uint8_t>>::failure(
+        return EngineResult<DependencyFile>::failure(
             last_error.code, "unable to read DT_NEEDED dependency " + name +
                 ": " + last_error.message);
     }
@@ -172,32 +175,15 @@ private:
         const std::vector<GuestElfDependency> dependencies =
             graph_.objects[index].dynamic_info.dependencies;
         for (const GuestElfDependency& dependency : dependencies) {
-            auto dependency_bytes = read_dependency(dependency.name);
-            if (!dependency_bytes.ok()) {
+            auto dependency_file = read_dependency(dependency.name);
+            if (!dependency_file.ok()) {
                 return EngineResult<std::size_t>::failure(
-                    dependency_bytes.error.code, dependency_bytes.error.message);
+                    dependency_file.error.code, dependency_file.error.message);
             }
-            std::string resolved_path;
-            bool found_path = false;
-            for (const std::string& directory : options_.library_search_paths) {
-                auto candidate = join_library_path(directory, dependency.name);
-                if (!candidate.ok()) {
-                    return EngineResult<std::size_t>::failure(
-                        candidate.error.code, candidate.error.message);
-                }
-                auto probe = file_reader_.read_file(candidate.value, options_.maximum_object_bytes);
-                if (probe.ok()) {
-                    resolved_path = std::move(candidate.value);
-                    found_path = true;
-                    break;
-                }
-            }
-            if (!found_path) {
-                return EngineResult<std::size_t>::failure(
-                    EngineErrorCode::InvalidState,
-                    "Guest dependency disappeared while resolving " + dependency.name);
-            }
-            auto child = add_object(resolved_path, dependency_bytes.value, depth + 1U);
+            auto child = add_object(
+                dependency_file.value.first,
+                dependency_file.value.second,
+                depth + 1U);
             if (!child.ok()) {
                 return child;
             }
