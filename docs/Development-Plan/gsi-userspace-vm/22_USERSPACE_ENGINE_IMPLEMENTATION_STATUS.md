@@ -269,3 +269,26 @@ Current verification:
 - Linux runtime behavior of mprotect and Android NDK compatibility still need
   CI/device verification. RELRO is applied per object after that object's
   relocation pass; the whole graph remains a candidate until GuestProcess commit.
+
+
+### 2026-12-22 — Version mismatch and duplicate-index hardening
+
+- Added an end-to-end negative relocation test: the executable requires VER_2
+  while its dependency exports foo@VER_1; relocation must fail instead of
+  silently binding the wrong version.
+- Added malformed DT_VERNEED auxiliary-chain coverage.
+- GuestLinker::inspect() now rejects duplicate DT_VERDEF indices and duplicate
+  DT_VERNEED indices within the same dependency record.
+- Added a fixture with two repeated version requirement entries to exercise the
+  duplicate-index rejection path.
+
+Verification:
+
+- The previous code state through commit
+  c12aad6079b065f1da68915210ac5ea6f6f0c02f passed Linux C++17 Debug and Release
+  CI jobs, including CTest, in run 50876045967.
+- The additional mismatch and duplicate-index tests are newer than that run.
+- Runs 50877765844 and 50877791837 were in progress at the last check; the
+  latest test commit a31b552a0adfbdb17c72011d7326bd2e78620677 had not yet
+  received a final CI result.
+- Android NDK, device runtime, actual GSI linking and boot remain unverified.
