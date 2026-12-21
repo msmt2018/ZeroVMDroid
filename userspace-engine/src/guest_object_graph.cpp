@@ -274,7 +274,7 @@ private:
         const std::size_t index = graph_.objects.size();
         object_indices_.emplace(key, index);
         graph_.objects.push_back(GuestLoadedObject{
-            path, namespace_name, std::move(loaded.value), std::move(dynamic.value), {}, {}
+            path, std::move(loaded.value), std::move(dynamic.value), {}, namespace_name, {}
         });
         graph_.total_file_bytes += bytes.size();
 
