@@ -1,58 +1,59 @@
 # System Architecture
 
-## Architecture contract
+> Authoritative architecture contract for the official GSI userspace runtime. Updated 2026-12-21.
 
-ZeroDroid uses a userspace execution backend. Guest ARM64 instructions execute natively on the host ARM64 CPU where the execution model permits; selected Guest syscalls and Android kernel-facing interfaces are captured, translated, emulated, redirected or denied. This does not instantiate an independent Guest Linux kernel.
+## Execution model
 
-## Six logical layers
+Guest ARM64 userspace instructions execute natively on the Host ARM64 CPU where ABI and execution conditions permit. Selected Guest syscalls and Android kernel-facing interfaces are captured, translated, emulated, redirected or denied according to explicit policy. This does not instantiate an independent Guest Linux kernel.
 
-1. **Host Android Runtime** — App sandbox, NDK, JNI, native threads, file grants, host sockets, EGL/Vulkan, lifecycle and diagnostics.
-2. **Virtual Hardware** — block/storage, display, input, audio, network, graphics allocation and device adapters.
-3. **Guest Execution Engine** — ARM64 entry/runtime, ELF loader, linker, process/thread, memory, signal, FD, futex and syscall dispatch.
-4. **Android Compatibility** — Binder, properties, ashmem/memfd, logging, init, APEX, SELinux compatibility and HAL services.
-5. **GSI Import and Boot Management** — artifact parsing, image readers, metadata, version profiles, instance storage and boot diagnostics.
-6. **Host UI and Instance Management** — import UX, VM lifecycle, multiple Activities, display sessions, input and settings.
+## Logical layers
 
-These are logical layers, not a claim that every layer exists in the repository.
+1. Host Android integration: app sandbox, NDK/JNI, file grants, host sockets, EGL/GLES, lifecycle and diagnostics.
+2. VM control plane: instance registry, VmInstanceId, state machine, quotas, profile and lifecycle.
+3. Guest execution engine: ARM64 entry, ELF loader, Bionic/linker integration, process/thread, memory, signals, futex, FD registry and syscall dispatch.
+4. Android compatibility: Binder-compatible daemon/client, properties, ashmem/memfd, logging, init, APEX, SELinux compatibility and HAL/device services.
+5. Virtual hardware and bridges: storage, network, display, input, audio and graphics allocation.
+6. GSI pipeline: artifact parsing, image readers, metadata, profiles, instance storage and diagnostics.
+7. Presentation: Activity/Task, display session, Surface binding and input routing.
 
-## Guest boot path
+These are logical layers, not a claim that every module already exists.
 
-Official artifact → safe extraction and validation → image/filesystem inspection → GSI profile → isolated instance storage → Guest execution environment → init → required compatibility/device services → servicemanager/Binder → apexd and version-dependent services → Zygote → SystemServer → SurfaceFlinger → Launcher.
+## Guest startup path
 
-Actual init ordering comes from the target image's RC files, APEX RC files, properties and service dependencies. A planner must not replace Android init with a fixed hand-written service order.
+Official artifact → safe extraction and validation → image/filesystem inspection → metadata and VINTF analysis → version profile → isolated instance storage → Guest execution environment → Guest /init and RC-driven services → required compatibility/device services → servicemanager/Binder → APEX and version-dependent services → Zygote → SystemServer → SurfaceFlinger → Launcher.
 
-## Syscall policy
+Startup order must be derived from the target image's init RC, APEX RC, properties, service declarations and dependency triggers. Do not hard-code a generic sequence in place of Android init semantics.
 
-Classify each syscall as PASS_THROUGH, EMULATE, REDIRECT, TRANSLATE, DENY or UNSUPPORTED. Record ABI, argument layout, result, errno, blocking, cancellation, signal and concurrency semantics. Do not assume seccomp/SIGSYS can intercept every syscall on every host.
+## Syscall contract
 
-## Guest display and input data path
+Classify every syscall as PASS_THROUGH, EMULATE, REDIRECT, TRANSLATE, DENY or UNSUPPORTED. Record ABI, pointer validation, errno, blocking, cancellation, signals, FD effects, concurrency and Host security implications. Seccomp/SIGSYS captures selected calls only; it is not proof that every syscall can be trapped on every Host kernel.
 
-Guest applications render through the Guest Android graphics stack. The intended output path is:
+## Process, thread and memory
 
-Guest app → Guest UI/Skia/graphics API → Guest buffer allocation and queue → SurfaceFlinger → Guest Composer/Gralloc integration → per-instance graphics bridge → buffer transport plus fence synchronization → Host renderer → Activity-owned Android Surface.
+Maintain per-instance Guest process tables, virtual PID/TID mapping, executable/library roots, environment, properties, FD registry and memory accounting. Underlying tasks remain Host tasks. clone/fork, TLS, signals, futex, robust lists, wait and exit semantics need explicit implementation or documented limitations. Path rewriting is not namespace isolation.
 
-The Guest must not call Host Activity drawing APIs directly. Buffer identity, format, dimensions, usage, ownership, synchronization and release are explicit protocol fields. The host may share one physical GPU among sessions; it does not promise one physical context/device per Guest. Avoid frame-by-frame Bitmap conversion through Kotlin/Compose state.
+## Binder
 
-Input travels in the reverse direction: Activity MotionEvent/KeyEvent/pointer input → coordinate and display transform → instance-scoped input bridge → virtual input device → Guest InputReader/InputDispatcher. Every event is tagged/routed by VmInstanceId and display session.
+Binder compatibility must cover transaction/object/reference/buffer semantics, object relocation, offsets, FD transfer, looper/thread-pool, death notifications and required Binder/HwBinder/VndBinder separation. Unix sockets may be transport, but socket RPC alone is not Binder compatibility. Host and Guest Binder contexts must be isolated.
 
-## Multi-instance contract
+## Graphics and display
 
-Every VM has a stable VmInstanceId and independent process table, memory/runtime state, writable storage, property area, Binder context, virtual devices, GraphicsSession, buffer/fence registries and input route. Multiple VirtualMachineActivity tasks may coexist. Activity/Surface destruction detaches presentation only; it must not implicitly stop Guest Runtime. A VM's resource release cannot invalidate another VM's resources.
+Guest app → Guest graphics stack → buffer queue → SurfaceFlinger → Composer/Gralloc compatibility → per-instance GraphicsSession → buffer transport and fence synchronization → Host renderer → Activity-owned Surface. Define format, stride, usage, ownership, acquire/release fence, damage and teardown. Do not use per-frame Bitmap conversion through Compose state.
 
-## Activity and runtime lifecycle
+Input flows back through Activity events, display transforms, instance-scoped input bridge and Guest input service. Every event carries VmInstanceId and DisplaySessionId.
 
-Activity and Guest Runtime are separate state machines. Surface creation attaches a target; resize updates display configuration; Surface destruction detaches the target; Activity recreation reattaches the existing display session. Activity stop is not a Guest pause command. Explicit user pause/stop/close operations are separate VM lifecycle transitions.
+## Multi-instance lifecycle
 
-Background execution is best-effort under Android process, foreground-service, thermal and memory policies. A foreground service and notification may improve execution conditions but cannot guarantee process survival. Host process death recovery is conditional and must not be described as guaranteed.
+Every VM owns independent runtime/process state, writable data, properties, Binder context, virtual devices, GraphicsSession, buffer/fence registries and input route. Activity and Guest Runtime are separate state machines. Surface destruction detaches presentation only; Activity stop does not implicitly stop Guest Runtime. Background survival is best-effort under Android policy.
 
-## Isolation statement
+## Security
 
-This is a constrained userspace runtime, not a hardware-isolated VM. Guest UID 0 is virtual identity and never host root. Host SELinux, app sandbox, kernel policy, background limits and resource pressure remain authoritative.
+Guest UID 0 is virtual only. Host SELinux and app sandbox remain authoritative. Guest access to paths, devices, network and Host APIs is mediated and audited. Import parsers enforce archive, decompression, path, sparse extent and filesystem bounds.
 
-## Detailed specifications
+## Separate Guest Kernel architecture
 
-- GSI container and image parsing: 08–12.
-- Metadata and boot analysis: 13–15.
-- Import and storage: 16–17.
-- Guest graphics and Activity display: 18_GUEST_GRAPHICS_DISPLAY_PIPELINE.md.
-- Multi-instance Activity lifecycle: 19_MULTI_INSTANCE_ACTIVITY_LIFECYCLE.md.
+A complete Guest Kernel VM is a separate backend family requiring Guest kernel/DTB/ramdisk, vCPU, Guest RAM, exceptions, interrupts, timer, virtual devices, independent Binder driver/context and backend-specific AVF/KVM/Gunyah/GZVM contracts. It is not created by PRoot, ptrace, LD_PRELOAD or a Binder daemon.
+
+## Detailed documents
+
+See 07–19 for subsystem specifications, 20_MASTER_DESIGN_AND_IMPLEMENTATION_PLAN.md for implementation sequence and 21_SOURCE_FILE_MAP_DETAILED.md for target paths and status rules.
