@@ -887,6 +887,58 @@ int main() {
         {"/system/lib64/libdep.so", make_minimal_aarch64_elf()}
     });
     GuestObjectGraphLoader graph_loader;
+
+    MapGuestFileReader namespace_reader({
+        {"/vendor/lib64/libdep.so", make_minimal_aarch64_elf()},
+        {"/apex/com.android.runtime/lib64/libdep.so", make_minimal_aarch64_elf()}
+    });
+    GuestObjectGraphOptions isolated_namespace_options{};
+    isolated_namespace_options.default_namespace = "system";
+    isolated_namespace_options.namespaces = {
+        {"system", {"/system/lib64"}, {}},
+        {"vendor", {"/vendor/lib64"}, {}},
+        {"apex", {"/apex/com.android.runtime/lib64"}, {}}
+    };
+    GuestObjectGraphLoader isolated_namespace_loader(isolated_namespace_options);
+    assert(!isolated_namespace_loader.load(
+        "/system/bin/namespace-root",
+        dependency_root,
+        address_space,
+        namespace_reader).ok());
+
+    GuestObjectGraphOptions linked_vendor_options = isolated_namespace_options;
+    linked_vendor_options.namespaces[0].linked_namespaces = {"vendor"};
+    GuestObjectGraphLoader linked_vendor_loader(linked_vendor_options);
+    auto linked_vendor_graph = linked_vendor_loader.load(
+        "/system/bin/namespace-root",
+        dependency_root,
+        address_space,
+        namespace_reader);
+    assert(linked_vendor_graph.ok());
+    assert(linked_vendor_graph.value.objects.size() == 2U);
+    assert(linked_vendor_graph.value.objects[1].namespace_name == "vendor");
+    assert(linked_vendor_graph.value.objects[0].visible_object_indices.size() == 2U);
+
+    GuestObjectGraphOptions apex_namespace_options = isolated_namespace_options;
+    apex_namespace_options.namespaces[0].linked_namespaces = {"apex"};
+    GuestObjectGraphLoader apex_namespace_loader(apex_namespace_options);
+    auto apex_namespace_graph = apex_namespace_loader.load(
+        "/system/bin/namespace-root",
+        dependency_root,
+        address_space,
+        namespace_reader);
+    assert(apex_namespace_graph.ok());
+    assert(apex_namespace_graph.value.objects[1].namespace_name == "apex");
+
+    GuestObjectGraphOptions invalid_namespace_options = isolated_namespace_options;
+    invalid_namespace_options.namespaces[0].linked_namespaces = {"missing"};
+    GuestObjectGraphLoader invalid_namespace_loader(invalid_namespace_options);
+    assert(!invalid_namespace_loader.load(
+        "/system/bin/namespace-root",
+        dependency_root,
+        address_space,
+        namespace_reader).ok());
+
     const auto cross_object_root = make_versioned_symbol_relocation_root_aarch64_elf();
     MapGuestFileReader cross_object_reader({
         {"/system/lib64/libdep.so", make_versioned_gnu_hash_aarch64_elf("VER_1")}
