@@ -180,6 +180,8 @@ The following paths now exist as ZeroDroid-owned source under `userspace-engine/
 | `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Runtime, error, FD and syscall ABI-neutral types | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD ownership API | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_fd_table.cpp` | FD install, duplicate, lookup, close and teardown | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_process.h` | Guest process state and transactional exec contract | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_process.cpp` | ELF/stack candidate construction, atomic image replacement and execution gate | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | argv/envp/auxv initial-stack data contract | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_initial_stack.cpp` | bounded stack layout, 16-byte alignment and AT_RANDOM generation | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_linker.h` | Dynamic metadata, dependency and symbol resolver contracts | SOURCE-WRITTEN |
