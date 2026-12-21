@@ -1,41 +1,73 @@
-# Userspace Kernel Engine — Initial Implementation Status
+# Userspace Kernel Engine — Implementation Status
 
 ## Product classification
 
-The `userspace-engine/` directory is the first native implementation of the
+The `userspace-engine/` directory is the native implementation of the
 ZeroDroid Userspace Kernel Engine. It is an application-process runtime that
-shares the Android host Linux kernel. It is not a Linux kernel image, a GKI
+shares the Android Host Linux kernel. It is not a Linux kernel image, a GKI
 build, a hypervisor, or a complete Android Guest implementation.
 
-AEmulator is a technical reference only. The implementation is ZeroDroid-owned
-and uses explicit per-instance ownership and fail-closed dispatch contracts.
+AEmulator is a technical reference only. ZeroDroid owns the implementation,
+module boundaries, resource lifetime and compatibility contracts. The first
+source batch establishes runtime/FD foundations, Guest memory ownership,
+ELF64 loading and the ARM64 ABI data contract.
 
-## Implemented files
+## Implemented source files
 
 | Path | Implemented contract | State |
 |---|---|---|
-| `CMakeLists.txt` | Standalone C++17 static library and CTest target | SOURCE-WRITTEN |
-| `include/zerodroid/userspace_engine/engine_types.h` | Instance, FD, syscall and error types | SOURCE-WRITTEN |
-| `include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD API | SOURCE-WRITTEN |
-| `src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |
-| `include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle API | SOURCE-WRITTEN |
-| `src/runtime_instance.cpp` | Created/Prepared/Running/Paused/Stopping/Stopped/Failed state transitions | SOURCE-WRITTEN |
-| `include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit Guest syscall handler registry | SOURCE-WRITTEN |
-| `src/syscall_dispatcher.cpp` | Fail-closed dispatch for unregistered syscall numbers | SOURCE-WRITTEN |
-| `tests/engine_tests.cpp` | Lifecycle, FD and dispatcher smoke tests | SOURCE-WRITTEN |
-| `README.md` | Build and execution-boundary documentation | SOURCE-WRITTEN |
+| `userspace-engine/CMakeLists.txt` | Standalone C++17 static library and CTest target | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Instance, FD, syscall and error types | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD API | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle API | SOURCE-WRITTEN |
+| `userspace-engine/src/runtime_instance.cpp` | Runtime state transitions and FD cleanup | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit Guest syscall handler registry | SOURCE-WRITTEN |
+| `userspace-engine/src/syscall_dispatcher.cpp` | Fail-closed dispatch for unregistered syscall numbers | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_memory.h` | Move-only Guest memory mapping and bounded access API | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_memory.cpp` | mmap/mprotect/munmap RAII implementation | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_elf_loader.h` | ELF load options and loaded-image contract | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_elf_loader.cpp` | ELF64 validation, ET_DYN PT_LOAD mapping, BSS zeroing, PT_INTERP and PHDR discovery | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_arm64_abi.h` | ARM64 register and initial-stack data contracts | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_arm64_abi.cpp` | Host AArch64 capability gate and entry alignment validation | SOURCE-WRITTEN |
+| `userspace-engine/tests/engine_tests.cpp` | Runtime, FD, memory, synthetic ELF and ABI-gate tests | SOURCE-WRITTEN |
+| `userspace-engine/README.md` | Build and execution-boundary documentation | SOURCE-WRITTEN |
 
-SOURCE-WRITTEN does not mean compiled or tested. No CI build or device run has
-been performed as part of this initial source drop.
+SOURCE-WRITTEN means the source is committed. It does not mean the build or
+tests passed. The GitHub Actions run linked below must finish successfully
+before promoting the code to COMPILED or UNIT-TESTED.
+
+## ELF loader scope and explicit limits
+
+The current loader accepts ELF64, little-endian, position-independent
+`ET_DYN` images, validates AArch64 machine type by default, checks program
+header and segment bounds, rejects malformed alignment and optionally rejects
+writable-executable pages. It maps PT_LOAD segments into one anonymous Host
+mapping, leaves unmapped gaps inaccessible, relies on zero-initialized memory
+for BSS, extracts PT_INTERP and discovers the loaded program-header address.
+
+It does not yet:
+- map fixed-address `ET_EXEC` images;
+- support extended `PN_XNUM` program-header counts;
+- load the PT_INTERP executable;
+- resolve dynamic relocations, TLS relocations, RELRO or Android linker namespaces;
+- construct the complete initial stack, argv/envp and auxiliary vector;
+- implement the Guest dynamic linker or Bionic runtime;
+- enter the ELF entry point.
+
+The ARM64 ABI type and Host architecture gate do not execute Guest instructions.
+No trampoline is enabled. That remains gated on a complete signal/syscall
+boundary, guest stack construction, register transition, fault handling and
+process cleanup.
 
 ## Current limitations
 
-This initial foundation does not yet:
-- parse or mount Android sparse, ext4 or EROFS GSI images;
-- validate and map AArch64 ELF program headers;
-- load the Guest Bionic dynamic linker or resolve Android linker namespaces;
-- enter Guest ARM64 execution or install a seccomp filter;
-- handle SIGSYS or implement the complete ARM64 syscall ABI;
+This engine does not yet:
+- parse Android GSI ZIP artifacts or Android sparse images;
+- read ext4 or EROFS filesystems;
+- provide a read-only Guest image VFS or per-instance writable overlay;
+- install seccomp filters or handle SIGSYS;
+- implement the complete ARM64 syscall ABI;
 - implement clone, futex, signals, process wait/exit or Guest TLS;
 - implement Binder UAPI, Binder transactions or Android service manager;
 - implement property service, init, APEX, Zygote or SystemServer;
@@ -43,8 +75,8 @@ This initial foundation does not yet:
 - transport Guest graphics buffers/fences to Activity surfaces;
 - establish a security boundary equivalent to a kernel VM.
 
-The syscall dispatcher is only an internal registration and invocation contract.
-It does not trap Host syscalls. Unregistered Guest syscalls fail closed.
+The syscall dispatcher is only an internal registration and invocation
+contract. It does not trap Host syscalls. Unregistered Guest syscalls fail closed.
 
 ## AEmulator-derived development order
 
@@ -60,21 +92,39 @@ It does not trap Host syscalls. Unregistered Guest syscalls fail closed.
 | GL bridge and buffer transport | `graphics-guest`, `graphics-host`, `graphics-buffer`, `graphics-sync`, `graphics-transport` |
 | Android init/property/SELinux | `android-init`, `android-properties`, `android-selinux`, `android-hal-compat` |
 
-The audit reports P09–P14 remain source-level research evidence. They are not
-proof that AEmulator is a complete or secure GSI runtime. Each subsystem must
-be independently specified, implemented and tested.
+P09–P14 remain source-level AEmulator research evidence, not runtime proof.
+Each ZeroDroid subsystem must be independently specified, implemented and
+tested.
 
 ## Next implementation gates
 
-1. Add native build verification in CI and compile this foundation on Linux
-   and Android NDK toolchains.
-2. Add a typed Guest address-space abstraction and bounds-checked memory access.
-3. Implement an AArch64 ELF64 parser/validator with overflow and overlap checks.
-4. Implement deterministic Guest image file access over read-only GSI readers.
-5. Define the ARM64 execution/trampoline ABI and signal-stack contract.
-6. Implement a syscall ABI table and audited syscall classification matrix.
-7. Only then integrate seccomp/SIGSYS interception behind a capability gate.
-8. Build Binder and graphics as independent protocol/runtime subsystems.
+1. Complete Linux Debug/Release CI and add Android NDK compile coverage.
+2. Add Guest memory mapping registry, reserved address-space policy, guard pages,
+   mapping ownership and safe access/protection tracking.
+3. Extend ELF support with ET_EXEC policy, segment overlap analysis, alignment
+   requirements, RELRO and robust PHDR/auxv generation.
+4. Implement a bounded Guest file reader over read-only GSI image readers.
+5. Implement the Guest dynamic linker/Bionic loading contract and relocation
+   processing.
+6. Build a guarded ARM64 trampoline only after syscall/signal mediation is
+   implemented; never jump into Guest code before that gate.
+7. Implement process/thread/TLS/futex/signal semantics and the syscall ABI table.
+8. Implement seccomp/SIGSYS capture with an audited per-syscall policy.
+9. Implement Binder as an independent protocol/runtime subsystem.
+10. Implement Android init, properties, APEX, virtual HAL and Guest boot.
+11. Implement graphics buffer/fence transport and Activity presentation.
+12. Qualify each Android GSI version independently.
+
+## Verification record
+
+| Evidence | Result |
+|---|---|
+| GitHub source writes | Committed to main |
+| GitHub Actions | Pending at time of this document update |
+| Local Linux build | Not performed |
+| Android NDK build | Not performed |
+| Android device execution | Not performed |
+| GSI boot | Not performed |
 
 ## Status vocabulary
 
