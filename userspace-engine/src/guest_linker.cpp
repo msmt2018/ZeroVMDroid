@@ -245,6 +245,24 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
     }
 
     GuestElfDynamicInfo info{};
+#ifdef PT_GNU_RELRO
+    bool relro_found = false;
+    for (const GuestElfLoadSegment& segment : image.load_segments) {
+        if (segment.type != PT_GNU_RELRO) {
+            continue;
+        }
+        if (relro_found || segment.memory_size == 0U ||
+            !runtime_address(image, segment.virtual_address, info.relro_address) ||
+            !load_segment_range(image, info.relro_address, segment.memory_size) ||
+            !readable_range(image, info.relro_address, segment.memory_size)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument,
+                "PT_GNU_RELRO is duplicated or outside readable PT_LOAD memory");
+        }
+        info.relro_size = segment.memory_size;
+        relro_found = true;
+    }
+#endif
     std::vector<std::uint64_t> needed_offsets;
     bool terminated = false;
     bool has_rel = false;
@@ -869,7 +887,13 @@ EngineError GuestLinker::relocate(
         return dynamic.error;
     }
     const GuestElfDynamicInfo& info = dynamic.value;
-    if (info.rela_size == 0U && info.jump_relocation_size == 0U) {
+    if (image.relro_applied) {
+        return {EngineErrorCode::InvalidState,
+                "Guest ELF relocations cannot be applied after GNU RELRO protection"};
+    }
+    if (info.rela_size == 0U &&
+        info.jump_relocation_size == 0U &&
+        info.relro_size == 0U) {
         return EngineError::success();
     }
 
@@ -1096,6 +1120,50 @@ EngineError GuestLinker::relocate(
         if (!error.ok()) {
             return error;
         }
+    }
+
+    if (info.relro_size != 0U) {
+        const std::uint64_t page_size =
+            static_cast<std::uint64_t>(GuestAddressSpace::page_size());
+        std::uint64_t relro_end = 0U;
+        if (page_size == 0U ||
+            add_overflow(info.relro_address, info.relro_size, relro_end)) {
+            return {EngineErrorCode::InvalidArgument,
+                    "GNU RELRO address range overflows"};
+        }
+        const std::uint64_t page_begin =
+            info.relro_address - (info.relro_address % page_size);
+        const std::uint64_t remainder = relro_end % page_size;
+        std::uint64_t page_end = relro_end;
+        if (remainder != 0U &&
+            add_overflow(relro_end, page_size - remainder, page_end)) {
+            return {EngineErrorCode::InvalidArgument,
+                    "GNU RELRO page range overflows"};
+        }
+        const std::uint64_t mapping_begin = image.memory.guest_base();
+        std::uint64_t mapping_end = 0U;
+        if (add_overflow(mapping_begin, image.memory.size(), mapping_end) ||
+            page_begin < mapping_begin ||
+            page_end > mapping_end ||
+            page_end <= page_begin) {
+            return {EngineErrorCode::InvalidArgument,
+                    "GNU RELRO page range is outside the Guest mapping"};
+        }
+        const std::uint64_t offset = page_begin - mapping_begin;
+        const std::uint64_t length = page_end - page_begin;
+        if (offset > std::numeric_limits<std::size_t>::max() ||
+            length > std::numeric_limits<std::size_t>::max()) {
+            return {EngineErrorCode::InvalidArgument,
+                    "GNU RELRO protection range exceeds host size"};
+        }
+        const EngineError protection = image.memory.protect(
+            static_cast<std::size_t>(offset),
+            static_cast<std::size_t>(length),
+            GuestMemoryProtection::Read);
+        if (!protection.ok()) {
+            return protection;
+        }
+        image.relro_applied = true;
     }
     return EngineError::success();
 }
