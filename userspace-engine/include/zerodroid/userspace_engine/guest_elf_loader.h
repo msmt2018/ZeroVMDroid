@@ -35,6 +35,7 @@ struct LoadedGuestElf final {
     std::uintptr_t image_end{0U};
     std::string interpreter;
     std::vector<GuestElfLoadSegment> load_segments;
+    bool relro_applied{false};
 };
 
 class GuestElfLoader final {
