@@ -20,8 +20,9 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Instance, FD, syscall and error types | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD API | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |
-| `userspace-engine/include/zerodroid/userspace_engine/guest_process.h` | Process state, snapshot and transactional exec API | SOURCE-WRITTEN |
-| `userspace-engine/src/guest_process.cpp` | Candidate ELF/stack load, rollback and disabled execution gate | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_file_reader.h` | Bounded Guest VFS file-reader interface for interpreter loading | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_process.h` | Process state, snapshot, transactional exec and interpreter ownership API | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_process.cpp` | Candidate executable/interpreter load, bounded PT_INTERP path validation, rollback and disabled execution gate | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_linker.h` | Dynamic metadata and symbol resolver contract | SOURCE-WRITTEN |
@@ -62,7 +63,7 @@ It does not yet:
 - implement the Guest dynamic linker or Bionic runtime;
 - enter the ELF entry point.
 
-The GuestProcess implementation builds a candidate ELF image and initial stack before replacing the committed image. A failed replacement restores the prior process state and keeps the previous image. PT_INTERP is rejected until the interpreter can be loaded. `start()` remains fail-closed and does not enter Guest code.
+The GuestProcess implementation builds a candidate executable, optional PT_INTERP image and initial stack before replacing the committed image. PT_INTERP is read only through the injected bounded GuestFileReader; absolute paths containing parent-directory traversal are rejected. Nested interpreters and unresolved DT_NEEDED dependencies are rejected rather than silently ignored. A failed replacement restores the prior process state and keeps the previous image. `start()` remains fail-closed and does not enter Guest code.
 
 The ARM64 ABI type and Host architecture gate do not execute Guest instructions.
 No trampoline is enabled. That remains gated on a complete signal/syscall
@@ -117,8 +118,9 @@ tested.
    GNU hash support, Android linker namespaces, symbol versions, RELRO and Bionic
    compatibility. The current implementation is still limited to one loaded object
    and a caller-provided symbol resolver.
-6. Load PT_INTERP and recursively resolve DT_NEEDED through a bounded Guest file
-   reader, then implement Android linker namespace and Bionic startup policy.
+6. Implement bounded recursive DT_NEEDED object loading and symbol scopes; PT_INTERP
+   loading is now supported through GuestFileReader, but dependency-bearing images
+   are rejected until the object graph loader is available.
 7. Build a guarded ARM64 trampoline only after syscall/signal mediation is
    implemented; never jump into Guest code before that gate.
 8. Implement process/thread/TLS/futex/signal semantics and the syscall ABI table.
@@ -135,8 +137,8 @@ tested.
 | GitHub source writes | Committed to main |
 | GitHub Actions run 16 | SUCCESS; Linux CI completed |
 | GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
-| Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; latest CI pending |
-| Guest process lifecycle | SOURCE-WRITTEN; transactional image replacement and fail-closed execution gate; latest CI pending |
+| Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; CI pending |
+| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader and fail-closed execution gate; CI pending |
 | Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest Process baseline (Run 50831782227, commit 14bceb4b) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
