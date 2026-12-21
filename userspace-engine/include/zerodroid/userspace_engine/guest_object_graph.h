@@ -19,10 +19,10 @@ struct GuestLinkerNamespaceConfig final {
 
 struct GuestLoadedObject final {
     std::string path;
-    std::string namespace_name;
     LoadedGuestElf image;
     GuestElfDynamicInfo dynamic_info;
     std::vector<std::size_t> dependencies;
+    std::string namespace_name;
     std::vector<std::size_t> visible_object_indices;
 };
 
