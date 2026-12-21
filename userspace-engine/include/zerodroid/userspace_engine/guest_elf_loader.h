@@ -17,7 +17,7 @@ struct GuestElfLoadOptions final {
     std::size_t maximum_image_size{1024U * 1024U * 1024U};
 };
 
-struct LoadedGuestElf final {
+struct GuestElfLoadSegment final {\n    std::uint32_t type{0U};\n    std::uint64_t virtual_address{0U};\n    std::uint64_t memory_size{0U};\n    GuestMemoryProtection protection{GuestMemoryProtection::None};\n};\n\nstruct LoadedGuestElf final {
     GuestMemoryRegion memory;
     std::uintptr_t load_bias{0U};
     std::uintptr_t entry_point{0U};
@@ -26,7 +26,7 @@ struct LoadedGuestElf final {
     std::uint16_t program_header_count{0U};
     std::uintptr_t image_begin{0U};
     std::uintptr_t image_end{0U};
-    std::string interpreter;
+    std::string interpreter;\n    std::vector<GuestElfLoadSegment> load_segments;
 };
 
 class GuestElfLoader final {
