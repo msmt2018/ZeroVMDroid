@@ -160,6 +160,59 @@ std::vector<std::uint8_t> make_dependency_aarch64_elf(
     return image;
 }
 
+std::vector<std::uint8_t> make_symbol_relocation_root_aarch64_elf() {
+    std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
+    Elf64_Phdr dynamic{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&dynamic, image.data() + dynamic_header_offset, sizeof(dynamic));
+    dynamic.p_filesz = 10U * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    std::memcpy(image.data() + dynamic_header_offset, &dynamic, sizeof(dynamic));
+
+    Elf64_Dyn entries[10]{};
+    entries[0].d_tag = DT_STRTAB;
+    entries[0].d_un.d_ptr = 0x1300U;
+    entries[1].d_tag = DT_STRSZ;
+    entries[1].d_un.d_val = 15U;
+    entries[2].d_tag = DT_SYMTAB;
+    entries[2].d_un.d_ptr = 0x1500U;
+    entries[3].d_tag = DT_SYMENT;
+    entries[3].d_un.d_val = sizeof(Elf64_Sym);
+    entries[4].d_tag = DT_HASH;
+    entries[4].d_un.d_ptr = 0x1400U;
+    entries[5].d_tag = DT_RELA;
+    entries[5].d_un.d_ptr = 0x1100U;
+    entries[6].d_tag = DT_RELASZ;
+    entries[6].d_un.d_val = sizeof(Elf64_Rela);
+    entries[7].d_tag = DT_RELAENT;
+    entries[7].d_un.d_val = sizeof(Elf64_Rela);
+    entries[8].d_tag = DT_NEEDED;
+    entries[8].d_un.d_val = 5U;
+    entries[9].d_tag = DT_NULL;
+    std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
+
+    const std::uint32_t hash_table[5] = {1U, 2U, 1U, 0U, 0U};
+    std::memcpy(image.data() + 0x1400U, hash_table, sizeof(hash_table));
+
+    Elf64_Sym symbols[2]{};
+    symbols[1].st_name = 1U;
+    symbols[1].st_info = ELF64_ST_INFO(STB_GLOBAL, STT_FUNC);
+    symbols[1].st_shndx = SHN_UNDEF;
+    std::memcpy(image.data() + 0x1500U, symbols, sizeof(symbols));
+
+    const char strings[15] = {'\\0', 'f', 'o', 'o', '\\0',
+        'l', 'i', 'b', 'd', 'e', 'p', '.', 's', 'o', '\\0'};
+    std::memcpy(image.data() + 0x1300U, strings, sizeof(strings));
+
+    Elf64_Rela relocation{};
+    relocation.r_offset = 0x1200U;
+    relocation.r_info = ELF64_R_INFO(1U, R_AARCH64_GLOB_DAT);
+    relocation.r_addend = 0;
+    std::memcpy(image.data() + 0x1100U, &relocation, sizeof(relocation));
+    return image;
+}
+
 class MapGuestFileReader final : public GuestFileReader {
 public:
     explicit MapGuestFileReader(
@@ -613,6 +666,36 @@ int main() {
         {"/system/lib64/libdep.so", make_minimal_aarch64_elf()}
     });
     GuestObjectGraphLoader graph_loader;
+    const auto cross_object_root = make_symbol_relocation_root_aarch64_elf();
+    MapGuestFileReader cross_object_reader({
+        {"/system/lib64/libdep.so", make_gnu_hash_aarch64_elf()}
+    });
+    auto cross_object_graph = graph_loader.load(
+        "/system/bin/cross-object-root",
+        cross_object_root,
+        address_space,
+        cross_object_reader);
+    assert(cross_object_graph.ok());
+    assert(cross_object_graph.value.objects.size() == 2U);
+    const GuestSymbolResolver cross_object_resolver =
+        [&linker, &cross_object_graph](
+            const std::string& symbol_name,
+            std::uint8_t binding,
+            std::uint8_t type) {
+            return linker.resolve_symbol(
+                cross_object_graph.value.objects, symbol_name, binding, type);
+        };
+    assert(linker.relocate(
+        cross_object_graph.value.objects[0].image,
+        cross_object_resolver).ok());
+    std::uint64_t cross_object_relocation_value = 0U;
+    assert(cross_object_graph.value.objects[0].image.memory.read(
+        0x1200U,
+        &cross_object_relocation_value,
+        sizeof(cross_object_relocation_value)).ok());
+    assert(cross_object_relocation_value ==
+        cross_object_graph.value.objects[1].image.load_bias + 0x100U);
+
     const auto object_graph = graph_loader.load(
         "/system/bin/graph-test", dependency_root, address_space, graph_reader);
     assert(object_graph.ok());
