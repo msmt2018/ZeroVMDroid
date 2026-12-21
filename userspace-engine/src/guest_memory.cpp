@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <utility>
@@ -83,7 +84,7 @@ bool GuestMemoryRegion::contains_range(
 EngineError GuestMemoryRegion::protect(
     std::size_t offset,
     std::size_t length,
-    GuestMemoryProtection protection) noexcept {
+    GuestMemoryProtection protection) {
     const std::size_t page = GuestAddressSpace::page_size();
     if (!contains_range(offset, length) || length == 0U ||
         !is_page_aligned(offset, page) || !is_page_aligned(length, page)) {
@@ -101,7 +102,7 @@ EngineError GuestMemoryRegion::protect(
 EngineError GuestMemoryRegion::write(
     std::size_t offset,
     const void* source,
-    std::size_t length) noexcept {
+    std::size_t length) {
     if ((source == nullptr && length != 0U) || !contains_range(offset, length)) {
         return EngineError{EngineErrorCode::InvalidArgument, "memory write is out of bounds"};
     }
@@ -111,7 +112,7 @@ EngineError GuestMemoryRegion::write(
     return EngineError::success();
 }
 
-EngineError GuestMemoryRegion::zero(std::size_t offset, std::size_t length) noexcept {
+EngineError GuestMemoryRegion::zero(std::size_t offset, std::size_t length) {
     if (!contains_range(offset, length)) {
         return EngineError{EngineErrorCode::InvalidArgument, "memory zero is out of bounds"};
     }
@@ -124,7 +125,7 @@ EngineError GuestMemoryRegion::zero(std::size_t offset, std::size_t length) noex
 EngineError GuestMemoryRegion::read(
     std::size_t offset,
     void* destination,
-    std::size_t length) const noexcept {
+    std::size_t length) const {
     if ((destination == nullptr && length != 0U) || !contains_range(offset, length)) {
         return EngineError{EngineErrorCode::InvalidArgument, "memory read is out of bounds"};
     }
@@ -146,7 +147,7 @@ void GuestMemoryRegion::reset() noexcept {
 
 EngineResult<GuestMemoryRegion> GuestAddressSpace::reserve(
     std::size_t size,
-    GuestMemoryProtection initial_protection) const noexcept {
+    GuestMemoryProtection initial_protection) const {
     const std::size_t page = page_size();
     if (size == 0U || page == 0U ||
         size > std::numeric_limits<std::size_t>::max() - (page - 1U)) {
