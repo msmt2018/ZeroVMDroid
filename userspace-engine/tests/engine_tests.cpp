@@ -2,6 +2,7 @@
 #include "zerodroid/userspace_engine/guest_elf_loader.h"
 #include "zerodroid/userspace_engine/guest_fd_table.h"
 #include "zerodroid/userspace_engine/guest_initial_stack.h"
+#include "zerodroid/userspace_engine/guest_linker.h"
 #include "zerodroid/userspace_engine/guest_memory.h"
 #include "zerodroid/userspace_engine/runtime_instance.h"
 #include "zerodroid/userspace_engine/syscall_dispatcher.h"
@@ -47,6 +48,77 @@ std::vector<std::uint8_t> make_minimal_aarch64_elf() {
 
     std::memcpy(image.data(), &header, sizeof(header));
     std::memcpy(image.data() + sizeof(header), &program, sizeof(program));
+    return image;
+}
+
+std::vector<std::uint8_t> make_relocatable_aarch64_elf() {
+    constexpr std::size_t image_size = 0x2000U;
+    std::vector<std::uint8_t> image(image_size, 0U);
+    Elf64_Ehdr header{};
+    header.e_ident[EI_MAG0] = ELFMAG0;
+    header.e_ident[EI_MAG1] = ELFMAG1;
+    header.e_ident[EI_MAG2] = ELFMAG2;
+    header.e_ident[EI_MAG3] = ELFMAG3;
+    header.e_ident[EI_CLASS] = ELFCLASS64;
+    header.e_ident[EI_DATA] = ELFDATA2LSB;
+    header.e_ident[EI_VERSION] = EV_CURRENT;
+    header.e_type = ET_DYN;
+    header.e_machine = EM_AARCH64;
+    header.e_version = EV_CURRENT;
+    header.e_entry = 0x100U;
+    header.e_phoff = sizeof(Elf64_Ehdr);
+    header.e_ehsize = sizeof(Elf64_Ehdr);
+    header.e_phentsize = sizeof(Elf64_Phdr);
+    header.e_phnum = 3U;
+
+    Elf64_Phdr executable{};
+    executable.p_type = PT_LOAD;
+    executable.p_flags = PF_R | PF_X;
+    executable.p_offset = 0U;
+    executable.p_vaddr = 0U;
+    executable.p_filesz = 0x1000U;
+    executable.p_memsz = 0x1000U;
+    executable.p_align = 4096U;
+
+    Elf64_Phdr writable{};
+    writable.p_type = PT_LOAD;
+    writable.p_flags = PF_R | PF_W;
+    writable.p_offset = 0x1000U;
+    writable.p_vaddr = 0x1000U;
+    writable.p_filesz = 0x1000U;
+    writable.p_memsz = 0x1000U;
+    writable.p_align = 4096U;
+
+    Elf64_Phdr dynamic{};
+    dynamic.p_type = PT_DYNAMIC;
+    dynamic.p_flags = PF_R;
+    dynamic.p_offset = 0x200U;
+    dynamic.p_vaddr = 0x200U;
+    dynamic.p_filesz = 4U * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    dynamic.p_align = 8U;
+
+    Elf64_Dyn entries[4]{};
+    entries[0].d_tag = DT_RELA;
+    entries[0].d_un.d_ptr = 0x1100U;
+    entries[1].d_tag = DT_RELASZ;
+    entries[1].d_un.d_val = sizeof(Elf64_Rela);
+    entries[2].d_tag = DT_RELAENT;
+    entries[2].d_un.d_val = sizeof(Elf64_Rela);
+    entries[3].d_tag = DT_NULL;
+    entries[3].d_un.d_val = 0U;
+
+    Elf64_Rela relocation{};
+    relocation.r_offset = 0x1200U;
+    relocation.r_info = ELF64_R_INFO(0U, R_AARCH64_RELATIVE);
+    relocation.r_addend = 0x1234;
+
+    std::memcpy(image.data(), &header, sizeof(header));
+    std::memcpy(image.data() + sizeof(header), &executable, sizeof(executable));
+    std::memcpy(image.data() + sizeof(header) + sizeof(executable), &writable, sizeof(writable));
+    std::memcpy(image.data() + sizeof(header) + 2U * sizeof(executable), &dynamic, sizeof(dynamic));
+    std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
+    std::memcpy(image.data() + 0x1100U, &relocation, sizeof(relocation));
     return image;
 }
 
@@ -140,6 +212,21 @@ int main() {
     std::vector<std::uint8_t> invalid_elf = elf_image;
     invalid_elf[EI_MAG0] = 0U;
     assert(!elf_loader.load(invalid_elf, address_space).ok());
+
+    GuestElfLoader relocation_loader;
+    const auto relocation_image = make_relocatable_aarch64_elf();
+    auto loaded_relocation_image = relocation_loader.load(relocation_image, address_space);
+    assert(loaded_relocation_image.ok());
+    GuestLinker linker;
+    const auto dynamic_info = linker.inspect(loaded_relocation_image.value);
+    assert(dynamic_info.ok());
+    assert(dynamic_info.value.rela_size == sizeof(Elf64_Rela));
+    assert(linker.relocate(loaded_relocation_image.value).ok());
+    std::uint64_t relocated_value = 0U;
+    assert(loaded_relocation_image.value.memory.read(
+        0x1200U, &relocated_value, sizeof(relocated_value)).ok());
+    assert(relocated_value ==
+        static_cast<std::uint64_t>(loaded_relocation_image.value.load_bias) + 0x1234U);
 
     GuestInitialStackBuilder stack_builder;
     const auto initial_stack = stack_builder.build(
