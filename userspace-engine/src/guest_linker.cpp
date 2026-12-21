@@ -545,7 +545,7 @@ EngineError GuestLinker::relocate(
         return EngineError::success();
     }
 
-    const std::uint64_t symbol_count = info.symbol_count;
+    std::uint64_t symbol_count = info.symbol_count;
     if (info.sysv_hash != 0U && symbol_count == 0U) {
         std::uint64_t hash_address = 0U;
         if (!runtime_address(image, info.sysv_hash, hash_address)) {
