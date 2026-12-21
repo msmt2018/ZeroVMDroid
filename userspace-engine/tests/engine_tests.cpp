@@ -135,6 +135,54 @@ std::vector<std::uint8_t> make_gnu_hash_aarch64_elf(
     return image;
 }
 
+std::vector<std::uint8_t> make_versioned_gnu_hash_aarch64_elf(
+    const std::string& version_name,
+    std::uint8_t binding = STB_GLOBAL) {
+    std::vector<std::uint8_t> image = make_gnu_hash_aarch64_elf(binding);
+    Elf64_Phdr dynamic{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&dynamic, image.data() + dynamic_header_offset, sizeof(dynamic));
+    dynamic.p_filesz = 9U * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    std::memcpy(image.data() + dynamic_header_offset, &dynamic, sizeof(dynamic));
+
+    Elf64_Dyn entries[9]{};
+    std::memcpy(entries, image.data() + 0x200U, 5U * sizeof(Elf64_Dyn));
+    entries[1].d_un.d_val = 5U + version_name.size() + 1U;
+    entries[5].d_tag = DT_VERSYM;
+    entries[5].d_un.d_ptr = 0x1700U;
+    entries[6].d_tag = DT_VERDEF;
+    entries[6].d_un.d_ptr = 0x1720U;
+    entries[7].d_tag = DT_VERDEFNUM;
+    entries[7].d_un.d_val = 1U;
+    entries[8].d_tag = DT_NULL;
+    std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
+
+    const Elf64_Half versions[2] = {1U, 2U};
+    std::memcpy(image.data() + 0x1700U, versions, sizeof(versions));
+
+    Elf64_Verdef definition{};
+    definition.vd_version = VER_DEF_CURRENT;
+    definition.vd_ndx = 2U;
+    definition.vd_cnt = 1U;
+    definition.vd_hash = 0x12345678U;
+    definition.vd_aux = sizeof(Elf64_Verdef);
+    std::memcpy(image.data() + 0x1720U, &definition, sizeof(definition));
+
+    Elf64_Verdaux auxiliary{};
+    auxiliary.vda_name = 5U;
+    std::memcpy(
+        image.data() + 0x1720U + sizeof(Elf64_Verdef),
+        &auxiliary,
+        sizeof(auxiliary));
+    std::memcpy(
+        image.data() + 0x1605U,
+        version_name.c_str(),
+        version_name.size() + 1U);
+    return image;
+}
+
 std::vector<std::uint8_t> make_dependency_aarch64_elf(
     const std::string& dependency_name) {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
