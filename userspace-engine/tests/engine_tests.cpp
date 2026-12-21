@@ -90,7 +90,7 @@ std::vector<std::uint8_t> make_interpreted_aarch64_elf(
 
 std::vector<std::uint8_t> make_relocatable_aarch64_elf();
 
-std::vector<std::uint8_t> make_gnu_hash_aarch64_elf() {
+std::vector<std::uint8_t> make_gnu_hash_aarch64_elf(\n    std::uint8_t binding = STB_GLOBAL) {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
     Elf64_Phdr dynamic{};
     const std::size_t dynamic_header_offset =
@@ -125,7 +125,7 @@ std::vector<std::uint8_t> make_gnu_hash_aarch64_elf() {
 
     Elf64_Sym symbols[2]{};
     symbols[1].st_name = 1U;
-    symbols[1].st_info = ELF64_ST_INFO(STB_GLOBAL, STT_FUNC);
+    symbols[1].st_info = ELF64_ST_INFO(binding, STT_FUNC);
     symbols[1].st_shndx = 1U;
     symbols[1].st_value = 0x100U;
     std::memcpy(image.data() + 0x1500U, symbols, sizeof(symbols));
@@ -513,6 +513,28 @@ int main() {
         symbol_scope[0].image.load_bias + 0x100U);
     assert(!linker.resolve_symbol(
         symbol_scope, "missing", STB_GLOBAL, STT_FUNC).ok());
+
+    auto weak_image = relocation_loader.load(
+        make_gnu_hash_aarch64_elf(STB_WEAK), address_space);
+    auto strong_image = relocation_loader.load(
+        make_gnu_hash_aarch64_elf(STB_GLOBAL), address_space);
+    assert(weak_image.ok());
+    assert(strong_image.ok());
+    const auto weak_info = linker.inspect(weak_image.value);
+    const auto strong_info = linker.inspect(strong_image.value);
+    assert(weak_info.ok());
+    assert(strong_info.ok());
+    std::vector<GuestLoadedObject> weak_then_strong_scope;
+    weak_then_strong_scope.push_back(GuestLoadedObject{
+        "/system/lib64/libweak.so", std::move(weak_image.value), weak_info.value, {}});
+    weak_then_strong_scope.push_back(GuestLoadedObject{
+        "/system/lib64/libstrong.so", std::move(strong_image.value), strong_info.value, {}});
+    const auto strong_override = linker.resolve_symbol(
+        weak_then_strong_scope, "foo", STB_GLOBAL, STT_FUNC);
+    assert(strong_override.ok());
+    assert(!strong_override.value.weak);
+    assert(strong_override.value.address ==
+        weak_then_strong_scope[1].image.load_bias + 0x100U);
 
     const auto dependency_root = make_dependency_aarch64_elf("libdep.so");
     MapGuestFileReader graph_reader({
