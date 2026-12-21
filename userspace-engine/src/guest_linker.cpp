@@ -997,6 +997,10 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
                 return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
                     error.code, error.message);
             }
+            if (symbol_index != STN_UNDEF && symbol_index >= header[1]) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "SysV hash bucket index exceeds nchain");
+            }
             std::uint32_t traversed = 0U;
             while (symbol_index != STN_UNDEF && traversed < header[1]) {
                 auto candidate = inspect_symbol(symbol_index);
@@ -1014,6 +1018,10 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
                 if (!error.ok()) {
                     return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
                         error.code, error.message);
+                }
+                if (symbol_index != STN_UNDEF && symbol_index >= header[1]) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                        EngineErrorCode::InvalidArgument, "SysV hash chain index exceeds nchain");
                 }
                 ++traversed;
             }
