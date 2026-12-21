@@ -72,7 +72,7 @@ EngineResult<GuestInitialStack> GuestInitialStackBuilder::build(
     std::size_t total_string_bytes = 0U;
     const auto count_strings = [&total_string_bytes](const std::vector<std::string>& strings) {
         for (const std::string& value : strings) {
-            if (value.find('\\0') != std::string::npos ||
+            if (value.find('\0') != std::string::npos ||
                 add_overflows(total_string_bytes, value.size() + 1U)) {
                 return false;
             }
