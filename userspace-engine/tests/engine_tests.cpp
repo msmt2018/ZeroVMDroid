@@ -88,6 +88,8 @@ std::vector<std::uint8_t> make_interpreted_aarch64_elf(
     return image;
 }
 
+std::vector<std::uint8_t> make_relocatable_aarch64_elf();
+
 std::vector<std::uint8_t> make_dependency_aarch64_elf(
     const std::string& dependency_name) {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
