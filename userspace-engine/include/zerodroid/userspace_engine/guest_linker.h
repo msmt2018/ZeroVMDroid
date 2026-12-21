@@ -40,6 +40,8 @@ struct GuestElfDynamicInfo final {
     std::uint64_t sysv_hash{0U};
     std::uint64_t gnu_hash{0U};
     std::uint64_t symbol_count{0U};
+    std::uint64_t relro_address{0U};
+    std::uint64_t relro_size{0U};
     std::uint64_t symbol_version_table{0U};
     std::uint64_t version_definition_table{0U};
     std::uint64_t version_definition_count{0U};
