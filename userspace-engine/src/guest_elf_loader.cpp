@@ -132,7 +132,11 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
                 EngineErrorCode::InvalidArgument, "truncated ELF program header");
         }
         headers.push_back(program);
-        if (program.p_type == PT_LOAD || program.p_type == PT_DYNAMIC) {
+        if (program.p_type == PT_LOAD || program.p_type == PT_DYNAMIC
+#ifdef PT_GNU_RELRO
+            || program.p_type == PT_GNU_RELRO
+#endif
+        ) {
             load_segments.push_back(GuestElfLoadSegment{
                 program.p_type, program.p_vaddr, program.p_memsz,
                 segment_protection(program.p_flags)});
