@@ -1,0 +1,170 @@
+# ZeroDroid Detailed Source File Map
+
+> This is the target implementation map, not an assertion that the listed production files already exist.
+> Existing repository and upstream paths are marked separately. Update status only with repository evidence.
+
+## 1. Status vocabulary
+
+- EXISTING-DOC: planning or audit document exists.
+- UPSTREAM-REF: imported source mirror; not automatically reusable production code.
+- TARGET: proposed ZeroDroid implementation path.
+- AUDITED: source-level review exists for the exact upstream file.
+- IMPLEMENTED / TESTED / QUALIFIED: use only after code and test evidence.
+
+## 2. Proposed project tree
+
+### 2.1 Application and VM control plane
+
+| Target path | Responsibility | Depends on |
+|---|---|---|
+| app/src/main/java/com/zerodroid/app/ZeroDroidApplication.kt | Application initialization and dependency graph | platform-android |
+| app/src/main/java/com/zerodroid/app/ui/ | Compose screens, navigation and state rendering | vm-control-api |
+| app/src/main/java/com/zerodroid/app/vm/VirtualMachineActivity.kt | One presentation Activity per display task | graphics-api, vm-control-api |
+| app/src/main/java/com/zerodroid/app/vm/GuestDisplaySurface.kt | Surface lifecycle adapter | graphics-api |
+| app/src/main/java/com/zerodroid/app/vm/GuestInputRouter.kt | Motion/key input mapping | virtual-input |
+| app/src/main/java/com/zerodroid/app/vm/VmViewModel.kt | UDF StateFlow orchestration | vm-control-api |
+| vm-control-api/src/main/kotlin/com/zerodroid/vm/api/ | Public lifecycle and capability contracts | vm-instance |
+| vm-manager/src/main/kotlin/com/zerodroid/vm/manager/ | Registry, lifecycle coordinator, quota and recovery metadata | vm-runtime |
+| vm-instance/src/main/kotlin/com/zerodroid/vm/instance/ | VmInstanceId, config, state and ownership model | engine-api, gsi-profile |
+| vm-runtime/src/main/kotlin/com/zerodroid/vm/runtime/ | Per-instance runtime composition and shutdown order | engine-api, android-compat-api |
+
+### 2.2 GSI import and analysis
+
+| Target path | Responsibility | Depends on |
+|---|---|---|
+| gsi-artifact/src/main/kotlin/com/zerodroid/gsi/artifact/ | Artifact identity, source, hash and manifest | platform-native |
+| gsi-container/src/main/kotlin/com/zerodroid/gsi/container/ | ZIP/container parsing and safe extraction | gsi-artifact |
+| gsi-sparse/src/main/kotlin/com/zerodroid/gsi/sparse/ | Android sparse header/chunk parser | gsi-artifact |
+| gsi-ext4/src/main/kotlin/com/zerodroid/gsi/ext4/ | ext4 superblock, inode, extent and read-only reader | gsi-artifact |
+| gsi-erofs/src/main/kotlin/com/zerodroid/gsi/erofs/ | EROFS superblock, inode and read-only reader | gsi-artifact |
+| gsi-partition/src/main/kotlin/com/zerodroid/gsi/partition/ | GPT/super/logical partition metadata | gsi-artifact |
+| gsi-metadata/src/main/kotlin/com/zerodroid/gsi/metadata/ | build.prop, API, ABI, fingerprint and flavor | filesystem readers |
+| gsi-vintf/src/main/kotlin/com/zerodroid/gsi/vintf/ | Manifest/matrix parsing and compatibility facts | gsi-metadata |
+| gsi-profile/src/main/kotlin/com/zerodroid/gsi/profile/ | Android 8–18 version profiles | gsi-metadata, gsi-vintf |
+| gsi-compatibility/src/main/kotlin/com/zerodroid/gsi/compatibility/ | Capability report and explicit blockers | gsi-profile |
+| gsi-instance-storage/src/main/kotlin/com/zerodroid/gsi/storage/ | Read-only base image, per-instance writable layer and quota | vm-instance |
+
+### 2.3 Native execution engine
+
+| Target path | Responsibility | Depends on |
+|---|---|---|
+| engine-api/src/main/kotlin/com/zerodroid/engine/api/ | Engine contracts and typed errors | none |
+| engine-native-arm64/src/main/cpp/entry/ | ARM64 entry/trampoline and ABI boundary | engine-api |
+| engine-native-arm64/src/main/cpp/runtime/ | Native runtime bootstrap and teardown | engine-api |
+| engine-elf/src/main/cpp/elf/ | ELF validation, PT_LOAD mapping and auxv | platform-native |
+| engine-linker/src/main/cpp/linker/ | Guest linker handoff and linker compatibility | engine-elf |
+| engine-process/src/main/cpp/process/ | Guest process table and exec lifecycle | engine-api, engine-fd |
+| engine-thread/src/main/cpp/thread/ | Guest thread identity, clone policy and TLS contract | engine-process |
+| engine-memory/src/main/cpp/memory/ | Guest address-space access and mapping registry | engine-api |
+| engine-signal/src/main/cpp/signal/ | Signal ABI and SIGSYS dispatch | engine-thread |
+| engine-fd/src/main/cpp/fd/ | Unified per-instance FD registry and lifecycle | engine-api |
+| engine-syscall/src/main/cpp/syscall/ | Syscall table, classification and dispatch | engine-memory, engine-fd |
+
+### 2.4 Android compatibility runtime
+
+| Target path | Responsibility | Depends on |
+|---|---|---|
+| android-binder-uapi/src/main/ | Binder ioctl and structure definitions per target kernel ABI | platform-native |
+| android-binder-protocol/src/main/ | Versioned transaction wire contract | android-binder-uapi |
+| android-binder-daemon/src/main/cpp/ | Binder node/ref/transaction/buffer/looper engine | android-binder-protocol |
+| android-binder-daemon/src/main/cpp/fd/ | Binder FD transfer and ownership | engine-fd |
+| android-properties/src/main/ | Guest property area and property service | engine-memory |
+| android-shared-memory/src/main/ | ashmem/memfd compatibility and region lifecycle | engine-memory, engine-fd |
+| android-logging/src/main/ | Guest log transport and filtering | android-compat-api |
+| android-init/src/main/ | RC parser, action/trigger/service state machine | android-properties |
+| android-apex/src/main/ | APEX metadata/mount/startup compatibility | android-init |
+| android-selinux/src/main/ | Guest-visible SELinux compatibility and policy facts | gsi-profile |
+| android-hal-compat/src/main/ | Versioned virtual HAL/service contracts | gsi-vintf, virtual-device-api |
+
+### 2.5 Virtual devices and graphics
+
+| Target path | Responsibility | Depends on |
+|---|---|---|
+| virtual-device-api/src/main/ | Device service contracts | vm-instance |
+| virtual-block/src/main/ | Guest block/file-backed storage adapter | gsi-instance-storage |
+| virtual-network/src/main/ | Guest network proxy and policy | platform-android |
+| virtual-input/src/main/ | Input event transport and device model | vm-instance |
+| virtual-audio/src/main/ | Audio bridge and stream lifecycle | platform-android |
+| virtual-display/src/main/ | Display mode/geometry and presentation metadata | graphics-api |
+| graphics-api/src/main/ | GraphicsSession, display and renderer contracts | vm-instance |
+| graphics-protocol/src/main/ | Versioned frame/buffer/fence protocol | graphics-api |
+| graphics-session/src/main/ | Per-instance session lifecycle | graphics-api |
+| graphics-buffer/src/main/ | Buffer metadata, handle registry and ownership | graphics-protocol |
+| graphics-sync/src/main/ | Acquire/release fence and synchronization | graphics-buffer |
+| graphics-transport/src/main/ | Shared-memory/socket/FD transport adapters | graphics-protocol |
+| graphics-guest/src/main/cpp/ | Guest GL command encoder/adapter | graphics-protocol |
+| graphics-host/src/main/cpp/ | Host EGL/GLES renderer and resource manager | graphics-protocol |
+| graphics-diagnostics/src/main/ | Frame timing, drops and resource traces | graphics-session |
+
+### 2.6 Platform and test support
+
+| Target path | Responsibility |
+|---|---|
+| platform-android/src/main/ | Android API wrappers and permission-aware host adapters |
+| platform-native/src/main/cpp/ | Common RAII, safe I/O, hashing and diagnostics |
+| platform-testkit/src/test/ | Fake host services, fixtures and deterministic runtime tests |
+| each module src/test/ | Unit/property/fuzz tests for module contracts |
+| integration-tests/ | GSI import, boot, graphics, lifecycle and multi-instance suites |
+| tools/source-audit/ | Upstream inventory, blob deduplication, license and audit-status tooling |
+
+## 3. Existing upstream source anchors
+
+### AEmulator / AEmulator-Plus
+
+- third_party/upstream/AEmulator-main/native/guest64/<release>/run64.c
+- third_party/upstream/AEmulator-main/native/guest64/<release>/bclient.c
+- third_party/upstream/AEmulator-main/native/guest64/<release>/binderd.c
+- third_party/upstream/AEmulator-main/native/guestshim/
+- third_party/upstream/AEmulator-main/native/hostjni/
+- third_party/upstream/AEmulator-main/native/glbridge/
+- third_party/upstream/AEmulator-main/native/glbuf/
+- third_party/upstream/AEmulator-main/native/glroute/
+- third_party/upstream/AEmulator-main/native/glsplit/
+- third_party/upstream/AEmulator-Plus-main/native/guest64/
+- third_party/upstream/AEmulator-Plus-main/native/aemu_selinux/
+- third_party/upstream/AEmulator-Plus-main/native/selinux64_state.h
+- third_party/upstream/AEmulator-Plus-main/native/glbridge/
+- third_party/upstream/AEmulator-Plus-main/native/archive/
+- third_party/upstream/AEmulator-Plus-main/native/allocsvc/
+
+The AEmulator versioned directories must be enumerated from the actual imported tree. The <release> notation above is a path pattern, not a literal directory.
+
+### Android/AOSP and virtualization references
+
+- android-system-core: init, property, linker-adjacent and Android userspace behavior references.
+- native and native-refs_heads_main-libs-binder: Binder userspace libraries and protocol references.
+- kernel-binder and android-common-kernel: Binder UAPI/kernel behavior references.
+- android-virtualization-framework and crosvm: separate Guest Kernel/AVF research only.
+- libvintf and sepolicy: VINTF and SELinux compatibility references.
+- mkbootimg, avb, payload-dumper-go, e2fsprogs, erofs-utils and f2fs-tools: artifact and filesystem references.
+- gfxstream, mesa, virglrenderer and swiftshader: graphics research; do not assume direct drop-in compatibility.
+
+## 4. Existing focused audit evidence
+
+AUDITED source-level areas:
+- AEmulator-Plus native/guest64/37/run64.c: selected seccomp/SIGSYS, syscall, process/thread, exec/ELF and FD paths.
+- AEmulator-Plus native/guest64/37/start.S and baseline start.S: ARM64 entry and ABI.
+- AEmulator-Plus bclient.c and binderd.c: selected Binder client/daemon structures.
+- AEmulator-Plus glbridge guest.c/host.c: selected GL command bridge.
+- AEmulator-Plus aemu_selinux/src/aemuseld.c and related policy state.
+- P14 FD audit includes kfeat.h and Binder client/daemon FD interactions.
+
+Audit reports are source-level findings, not runtime proof. Consult the corresponding P09–P14 audit documents for exact blob SHAs, line evidence and limitations.
+
+## 5. Mandatory file-level audit record
+
+For each upstream file, record:
+1. Snapshot, upstream repository, revision, path, blob SHA and license.
+2. File type and whether source/generated/binary/test/documentation.
+3. Public symbols, data structures, syscalls, protocol and ABI contracts.
+4. Callers, callees, build target and external dependencies.
+5. Resource ownership, threading, synchronization and teardown.
+6. Security boundaries, malformed-input handling and failure behavior.
+7. Android-version assumptions and differences across duplicate blobs.
+8. Reuse classification: reference-only, adapt, clean-room reimplement, not relevant.
+9. Target ZeroDroid file/module mapping.
+10. Audit state, test state and unresolved questions.
+
+## 6. Status and remaining work
+
+The 1,797 unique AEmulator blob count is a deduplicated content inventory, not a completed audit count. Full source audit remains open. Next audit domains include Bionic/linker, Binder full protocol, graphics buffers/fences, init/property/APEX, filesystem and image readers, JNI/build integration, lifecycle and tests. Complete manifests and per-file evidence must be generated before claiming the entire upstream tree audited.
