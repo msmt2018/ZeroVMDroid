@@ -201,8 +201,8 @@ std::vector<std::uint8_t> make_symbol_relocation_root_aarch64_elf() {
     symbols[1].st_shndx = SHN_UNDEF;
     std::memcpy(image.data() + 0x1500U, symbols, sizeof(symbols));
 
-    const char strings[15] = {'\\0', 'f', 'o', 'o', '\\0',
-        'l', 'i', 'b', 'd', 'e', 'p', '.', 's', 'o', '\\0'};
+    const char strings[15] = {'\0', 'f', 'o', 'o', '\0',
+        'l', 'i', 'b', 'd', 'e', 'p', '.', 's', 'o', '\0'};
     std::memcpy(image.data() + 0x1300U, strings, sizeof(strings));
 
     Elf64_Rela relocation{};
