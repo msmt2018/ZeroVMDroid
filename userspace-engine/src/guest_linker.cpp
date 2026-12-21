@@ -1042,8 +1042,9 @@ EngineError GuestLinker::relocate(
                             const auto requirement = std::find_if(
                                 info.version_requirements.begin(),
                                 info.version_requirements.end(),
-                                [version_index](const GuestElfVersionRequirement& value) {
-                                    return value.index == version_index;
+                                [version_index](
+                                    const GuestElfVersionRequirement& candidate_version) {
+                                    return candidate_version.index == version_index;
                                 });
                             if (requirement == info.version_requirements.end()) {
                                 return {EngineErrorCode::InvalidArgument,
@@ -1274,9 +1275,9 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
                     info.version_definitions.begin(),
                     info.version_definitions.end(),
                     [version_index, &requested_version](
-                        const GuestElfVersionDefinition& value) {
-                        return value.index == version_index &&
-                               value.name == requested_version;
+                        const GuestElfVersionDefinition& candidate_version) {
+                        return candidate_version.index == version_index &&
+                               candidate_version.name == requested_version;
                     });
                 if (definition == info.version_definitions.end()) {
                     return EngineResult<std::optional<GuestResolvedSymbol>>::success(
@@ -1289,8 +1290,9 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
                 const auto definition = std::find_if(
                     info.version_definitions.begin(),
                     info.version_definitions.end(),
-                    [version_index](const GuestElfVersionDefinition& value) {
-                        return value.index == version_index;
+                    [version_index](
+                        const GuestElfVersionDefinition& candidate_version) {
+                        return candidate_version.index == version_index;
                     });
                 if (definition == info.version_definitions.end()) {
                     return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
