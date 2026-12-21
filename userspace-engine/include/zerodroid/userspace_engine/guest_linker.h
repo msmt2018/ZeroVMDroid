@@ -91,6 +91,13 @@ public:
         std::uint8_t requested_type,
         const std::string& requested_version = {}) const;
 
+    [[nodiscard]] EngineResult<GuestResolvedSymbol> resolve_symbol(
+        const std::vector<const GuestLoadedObject*>& scope,
+        const std::string& name,
+        std::uint8_t requested_binding,
+        std::uint8_t requested_type,
+        const std::string& requested_version = {}) const;
+
 private:
     GuestLinkerOptions options_;
 };
