@@ -165,9 +165,9 @@ No gate above is marked passed by this source audit.
 
 ## 9. Next source-review sequence
 
-1. Trace the full `trap2_base` syscall switch by category: path/FD, identity, socket, memory, process and Android device calls.
-2. Trace clone/thread creation, TLS, futex, clear-tid and robust-list handling.
-3. Trace execve/execveat end-to-end, including child/translator behavior and filter inheritance.
-4. Audit the assembly implementation of `enter_guest` and signal stack switching.
+1. The full syscall switch review is complete and recorded in [10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md](10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md).
+2. Audit clone/clone3, fork-style fallback, thread creation, TLS, futex, clear-tid, robust-list and signal inheritance.
+3. Trace execve/execveat, ELF loading, dynamic linker handoff, FD inheritance and seccomp state across process replacement.
+4. Audit the assembly implementation of enter_guest and signal stack switching.
 5. Compare the Plus and baseline runner at function and behavior level, not only file length.
-6. Build a syscall policy table for ZeroDroid with explicit PASS_THROUGH, EMULATE, REDIRECT, TRANSLATE, DENY and UNSUPPORTED outcomes.
+6. Build and execute the syscall/process test matrix on real Android devices; source inspection alone cannot establish compatibility.
