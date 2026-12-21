@@ -235,7 +235,7 @@ No gate is marked passed by this source audit.
 
 ## 11. Next review sequence
 
-1. Audit `kf_close_range()` and FD ownership/close semantics, including CLOEXEC and unshare flags.
-2. Trace the Guest dynamic linker and Bionic startup requirements against official Android GSI releases.
-3. Define ZeroDroid EntryState, Guest TLS handoff and signal-stack contracts before implementing a new native engine.
-4. Validate final linked disassembly and execute the entry/signal test matrix on real Android devices.
+1. The `kf_close_range()`, CLOEXEC, UNSHARE, close/dup3, Binder descriptor and SCM_RIGHTS lifecycle audit is complete in [14_GUEST_FD_LIFECYCLE_AND_CLOSE_RANGE_AUDIT.md](14_GUEST_FD_LIFECYCLE_AND_CLOSE_RANGE_AUDIT.md).
+2. Trace the Guest dynamic linker and Bionic startup requirements against official Android 8–18 GSI releases.
+3. Define ZeroDroid EntryState, Guest TLS handoff, signal-stack and per-instance FD registry contracts before implementing a new native engine.
+4. Validate final linked disassembly and execute the entry/signal/FD test matrix on real Android devices.
