@@ -11,7 +11,7 @@ namespace {
 
 bool valid_absolute_path(const std::string& path) {
     if (path.empty() || path.front() != '/' || path.size() > 4096U ||
-        path.find('\\0') != std::string::npos) {
+        path.find('\0') != std::string::npos) {
         return false;
     }
     std::size_t begin = 1U;
@@ -31,7 +31,7 @@ bool valid_absolute_path(const std::string& path) {
 }
 
 bool valid_namespace_name(const std::string& name) {
-    if (name.empty() || name.size() > 128U || name.find('\\0') != std::string::npos) {
+    if (name.empty() || name.size() > 128U || name.find('\0') != std::string::npos) {
         return false;
     }
     return std::all_of(name.begin(), name.end(), [](unsigned char value) {
@@ -45,7 +45,7 @@ bool valid_dependency_name(const std::string& name) {
     return !name.empty() && name.size() <= 255U &&
         name != "." && name != ".." &&
         name.find('/') == std::string::npos &&
-        name.find('\\0') == std::string::npos;
+        name.find('\0') == std::string::npos;
 }
 
 EngineResult<std::string> join_library_path(
