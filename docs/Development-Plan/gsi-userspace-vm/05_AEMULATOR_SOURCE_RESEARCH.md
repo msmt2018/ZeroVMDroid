@@ -107,3 +107,10 @@ The central architectural conclusion is unchanged: this is a compatibility layer
 The process/thread review is recorded in [11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md](11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md). It traces the Plus runner's conditional clone/clone3 trapping, the restricted `kf_fork()` and `kf_clone3()` fallbacks in `native/guest64/kfeat.h`, the MADV_WIPEONFORK range table, native Host thread/TLS/futex/clear-tid/robust-list behavior, PID/TID visibility and SIGSYS signal-stack inheritance.
 
 The key boundary is that ordinary clone/thread and futex lifecycle operations remain Host-kernel behavior; the custom code only provides narrow compatibility fallbacks. It does not create a Guest PID namespace or a general Guest scheduler. The source audit identifies race, page-size, clone-flag, fork-state and signal-stack risks. No build or device test is claimed.
+
+
+## Fifth-stage exec and ELF lifecycle audit
+
+The complete source-path review is recorded in [12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md](12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md). It traces the Plus runner's execve/execveat traps, runner re-exec, argv/environment reconstruction, FD/CLOEXEC inheritance, ELF64 mapping, PT_INTERP and linker fallback, Guest initial stack/auxv construction, and seccomp persistence via the inherited filter plus the `AEMU64_F` marker.
+
+The main findings are that exec is implemented by re-executing the runner rather than directly replacing the process with a Guest ELF; Plus execveat support is partial; the ELF loader has substantial validation and page-size gaps; and the filter survives Host exec while the marker only suppresses reinstall. The actual `enter_guest` assembly body was not inspected in this pass. No build, device run or compatibility result is claimed.
