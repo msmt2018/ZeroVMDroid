@@ -117,7 +117,7 @@ std::vector<std::uint8_t> make_gnu_hash_aarch64_elf() {
     const std::uint32_t hash_header[4] = {1U, 1U, 1U, 5U};
     const Elf64_Xword bloom = std::numeric_limits<Elf64_Xword>::max();
     const std::uint32_t bucket = 1U;
-    const std::uint32_t chain = 1U;
+    const std::uint32_t chain = 0x0B887389U;
     std::memcpy(image.data() + 0x1400U, hash_header, sizeof(hash_header));
     std::memcpy(image.data() + 0x1410U, &bloom, sizeof(bloom));
     std::memcpy(image.data() + 0x1418U, &bucket, sizeof(bucket));
