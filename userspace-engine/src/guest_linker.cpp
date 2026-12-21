@@ -580,7 +580,10 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
             EngineErrorCode::InvalidArgument,
             "ELF version definition/requirement address and count tags are incomplete");
     }
-    if ((has_verdef && info.version_definition_count == 0U) ||
+    if ((has_versym && info.symbol_version_table == 0U) ||
+        (has_verdef && info.version_definition_table == 0U) ||
+        (has_verneed && info.version_requirement_table == 0U) ||
+        (has_verdef && info.version_definition_count == 0U) ||
         (has_verneed && info.version_requirement_count == 0U) ||
         info.version_definition_count > options_.maximum_dynamic_entries ||
         info.version_requirement_count > options_.maximum_dynamic_entries) {
@@ -677,6 +680,10 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                             EngineErrorCode::InvalidArgument,
                             "DT_VERDEF auxiliary chain is malformed");
                     }
+                } else if (auxiliary.vda_next != 0U) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "DT_VERDEF auxiliary chain exceeds vd_cnt");
                 }
             }
             info.version_definitions.push_back(GuestElfVersionDefinition{
@@ -777,6 +784,10 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                             EngineErrorCode::InvalidArgument,
                             "DT_VERNEED auxiliary chain is malformed");
                     }
+                } else if (auxiliary.vna_next != 0U) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "DT_VERNEED auxiliary chain exceeds vn_cnt");
                 }
             }
             if (index + 1U < info.version_requirement_count) {
