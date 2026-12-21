@@ -26,7 +26,7 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_linker.h` | Dynamic metadata and symbol resolver contract | SOURCE-WRITTEN |
-| `userspace-engine/src/guest_linker.cpp` | Overflow-checked dynamic addresses, bounded SysV hash/symbol lookup, REL/RELR rejection, staged AArch64 RELA relocation with overlap checks | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_linker.cpp` | Overflow-checked dynamic addresses, readable/writable PT_LOAD enforcement, bounded SysV hash/symbol lookup, REL/RELR rejection, staged AArch64 RELA relocation with overlap checks | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle API | SOURCE-WRITTEN |
 | `userspace-engine/src/runtime_instance.cpp` | Runtime state transitions and FD cleanup | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit Guest syscall handler registry | SOURCE-WRITTEN |
@@ -137,8 +137,8 @@ tested.
 | GitHub source writes | Committed to main |
 | GitHub Actions run 16 | SUCCESS; Linux CI completed |
 | GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
-| Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; CI pending |
-| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader and fail-closed execution gate; CI pending |
+| Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, readable/writable PT_LOAD enforcement, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; CI pending |
+| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; CI pending |
 | Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest Process baseline (Run 50831782227, commit 14bceb4b) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
