@@ -112,7 +112,7 @@ int main() {
     assert(!dispatcher.dispatch(unknown).ok());
 
     GuestAddressSpace address_space;
-    const auto allocation = address_space.reserve(4096U);
+    auto allocation = address_space.reserve(4096U);
     assert(allocation.ok());
     const std::uint32_t source = 0xA1B2C3D4U;
     assert(allocation.value.write(32U, &source, sizeof(source)).ok());
@@ -131,6 +131,10 @@ int main() {
     assert(loaded_elf.value.program_header_address >= loaded_elf.value.image_begin);
     assert(loaded_elf.value.program_header_count == 1U);
     assert(loaded_elf.value.interpreter.empty());
+
+    std::uint8_t bss_byte = 1U;
+    assert(loaded_elf.value.memory.read(512U, &bss_byte, sizeof(bss_byte)).ok());
+    assert(bss_byte == 0U);
 
     std::vector<std::uint8_t> invalid_elf = elf_image;
     invalid_elf[EI_MAG0] = 0U;
