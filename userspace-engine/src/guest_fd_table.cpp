@@ -1,5 +1,6 @@
 #include "zerodroid/userspace_engine/guest_fd_table.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
