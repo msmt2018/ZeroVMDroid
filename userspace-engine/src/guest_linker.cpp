@@ -1,4 +1,5 @@
 #include "zerodroid/userspace_engine/guest_linker.h"
+#include "zerodroid/userspace_engine/guest_object_graph.h"
 
 #include <algorithm>
 #include <elf.h>
@@ -722,6 +723,310 @@ EngineError GuestLinker::relocate(
         }
     }
     return EngineError::success();
+}
+
+
+EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
+    const std::vector<GuestLoadedObject>& scope,
+    const std::string& name,
+    std::uint8_t requested_binding,
+    std::uint8_t requested_type) const {
+    static_cast<void>(requested_binding);
+    if (name.empty() || name.find('\0') != std::string::npos) {
+        return EngineResult<GuestResolvedSymbol>::failure(
+            EngineErrorCode::InvalidArgument, "symbol lookup name is empty or contains NUL");
+    }
+    const auto elf_hash = [](const std::string& value) {
+        std::uint32_t hash = 0U;
+        for (const unsigned char character : value) {
+            hash = (hash << 4U) + character;
+            const std::uint32_t high = hash & 0xF0000000U;
+            if (high != 0U) {
+                hash ^= high >> 24U;
+            }
+            hash &= ~high;
+        }
+        return hash;
+    };
+    const auto gnu_hash = [](const std::string& value) {
+        std::uint32_t hash = 5381U;
+        for (const unsigned char character : value) {
+            hash = hash * 33U + character;
+        }
+        return hash;
+    };
+
+    std::optional<GuestResolvedSymbol> first_weak;
+    for (const GuestLoadedObject& object : scope) {
+        const LoadedGuestElf& image = object.image;
+        const GuestElfDynamicInfo& info = object.dynamic_info;
+        if (info.symbol_count == 0U || info.symbol_table == 0U ||
+            info.string_table == 0U || info.string_table_size == 0U ||
+            info.symbol_entry_size != sizeof(Elf64_Sym)) {
+            continue;
+        }
+        const auto inspect_symbol = [&](std::uint64_t symbol_index)
+            -> EngineResult<std::optional<GuestResolvedSymbol>> {
+            if (symbol_index >= info.symbol_count) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "dynamic symbol index exceeds validated count");
+            }
+            std::uint64_t symbol_offset = 0U;
+            std::uint64_t symbol_virtual_address = 0U;
+            std::uint64_t symbol_address = 0U;
+            if (multiply_overflow(symbol_index, sizeof(Elf64_Sym), symbol_offset) ||
+                add_overflow(info.symbol_table, symbol_offset, symbol_virtual_address) ||
+                !runtime_address(image, symbol_virtual_address, symbol_address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "dynamic symbol address overflows");
+            }
+            Elf64_Sym symbol{};
+            const EngineError symbol_read =
+                read_guest(image, symbol_address, &symbol, sizeof(symbol));
+            if (!symbol_read.ok()) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    symbol_read.code, symbol_read.message);
+            }
+            const std::uint8_t binding = ELF64_ST_BIND(symbol.st_info);
+            const std::uint8_t type = ELF64_ST_TYPE(symbol.st_info);
+            const std::uint8_t visibility = ELF64_ST_VISIBILITY(symbol.st_other);
+            if (symbol.st_shndx == SHN_UNDEF ||
+                (binding != STB_GLOBAL && binding != STB_WEAK) ||
+                (visibility != STV_DEFAULT && visibility != STV_PROTECTED) ||
+                type == STT_GNU_IFUNC ||
+                (requested_type != STT_NOTYPE &&
+                 type != STT_NOTYPE && type != requested_type)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+            }
+            std::uint64_t string_address = 0U;
+            if (!runtime_address(image, info.string_table, string_address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "dynamic string table address overflows");
+            }
+            auto symbol_name = read_string(
+                image, string_address, info.string_table_size, symbol.st_name);
+            if (!symbol_name.ok()) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    symbol_name.error.code, symbol_name.error.message);
+            }
+            if (symbol_name.value != name) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+            }
+            std::uint64_t resolved_address = symbol.st_value;
+            if (symbol.st_shndx != SHN_ABS &&
+                add_overflow(static_cast<std::uint64_t>(image.load_bias),
+                             symbol.st_value, resolved_address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "resolved Guest symbol address overflows");
+            }
+            return EngineResult<std::optional<GuestResolvedSymbol>>::success(
+                GuestResolvedSymbol{
+                    static_cast<std::uintptr_t>(resolved_address), binding == STB_WEAK});
+        };
+
+        const auto search_gnu = [&]() -> EngineResult<std::optional<GuestResolvedSymbol>> {
+            if (info.gnu_hash == 0U) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+            }
+            std::uint64_t address = 0U;
+            if (!runtime_address(image, info.gnu_hash, address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "GNU hash address overflows");
+            }
+            std::uint32_t header[4] = {0U, 0U, 0U, 0U};
+            EngineError error = read_guest(image, address, header, sizeof(header));
+            if (!error.ok()) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    error.code, error.message);
+            }
+            const std::uint32_t bucket_count = header[0];
+            const std::uint32_t symbol_offset = header[1];
+            const std::uint32_t bloom_count = header[2];
+            const std::uint32_t bloom_shift = header[3];
+            if (bucket_count == 0U || bloom_count == 0U || bloom_shift >= 32U) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "GNU hash header is invalid");
+            }
+            std::uint64_t bloom_bytes = 0U;
+            std::uint64_t bucket_bytes = 0U;
+            std::uint64_t bloom_address = 0U;
+            std::uint64_t buckets_address = 0U;
+            std::uint64_t chains_address = 0U;
+            if (multiply_overflow(bloom_count, sizeof(Elf64_Xword), bloom_bytes) ||
+                multiply_overflow(bucket_count, sizeof(std::uint32_t), bucket_bytes) ||
+                add_overflow(address, sizeof(header), bloom_address) ||
+                add_overflow(bloom_address, bloom_bytes, buckets_address) ||
+                add_overflow(buckets_address, bucket_bytes, chains_address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "GNU hash table address overflows");
+            }
+            const std::uint32_t hash = gnu_hash(name);
+            const std::uint64_t bloom_word_index = (hash / 64U) % bloom_count;
+            std::uint64_t bloom_word_offset = 0U;
+            std::uint64_t bloom_word_address = 0U;
+            if (multiply_overflow(bloom_word_index, sizeof(Elf64_Xword), bloom_word_offset) ||
+                add_overflow(bloom_address, bloom_word_offset, bloom_word_address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "GNU hash bloom address overflows");
+            }
+            Elf64_Xword bloom_word = 0U;
+            error = read_guest(image, bloom_word_address, &bloom_word, sizeof(bloom_word));
+            if (!error.ok()) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    error.code, error.message);
+            }
+            const Elf64_Xword bloom_mask =
+                (static_cast<Elf64_Xword>(1U) << (hash % 64U)) |
+                (static_cast<Elf64_Xword>(1U) << ((hash >> bloom_shift) % 64U));
+            if ((bloom_word & bloom_mask) != bloom_mask) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+            }
+            std::uint64_t bucket_offset = 0U;
+            std::uint64_t bucket_address = 0U;
+            if (multiply_overflow(hash % bucket_count, sizeof(std::uint32_t), bucket_offset) ||
+                add_overflow(buckets_address, bucket_offset, bucket_address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "GNU hash bucket address overflows");
+            }
+            std::uint32_t symbol_index = 0U;
+            error = read_guest(image, bucket_address, &symbol_index, sizeof(symbol_index));
+            if (!error.ok()) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    error.code, error.message);
+            }
+            if (symbol_index == 0U) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+            }
+            if (symbol_index < symbol_offset || symbol_index >= info.symbol_count) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "GNU hash bucket symbol index is invalid");
+            }
+            std::uint64_t chain_index =
+                static_cast<std::uint64_t>(symbol_index) - symbol_offset;
+            while (symbol_index < info.symbol_count) {
+                std::uint64_t chain_offset = 0U;
+                std::uint64_t chain_address = 0U;
+                if (multiply_overflow(chain_index, sizeof(std::uint32_t), chain_offset) ||
+                    add_overflow(chains_address, chain_offset, chain_address)) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                        EngineErrorCode::InvalidArgument, "GNU hash chain address overflows");
+                }
+                std::uint32_t chain_hash = 0U;
+                error = read_guest(image, chain_address, &chain_hash, sizeof(chain_hash));
+                if (!error.ok()) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                        error.code, error.message);
+                }
+                if ((chain_hash | 1U) == (hash | 1U)) {
+                    auto candidate = inspect_symbol(symbol_index);
+                    if (!candidate.ok() || candidate.value.has_value()) {
+                        return candidate;
+                    }
+                }
+                if ((chain_hash & 1U) != 0U) {
+                    break;
+                }
+                ++symbol_index;
+                ++chain_index;
+            }
+            return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+        };
+
+        const auto search_sysv = [&]() -> EngineResult<std::optional<GuestResolvedSymbol>> {
+            if (info.sysv_hash == 0U) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+            }
+            std::uint64_t address = 0U;
+            if (!runtime_address(image, info.sysv_hash, address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "SysV hash address overflows");
+            }
+            std::uint32_t header[2] = {0U, 0U};
+            EngineError error = read_guest(image, address, header, sizeof(header));
+            if (!error.ok()) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    error.code, error.message);
+            }
+            if (header[0] == 0U || header[1] == 0U) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+            }
+            std::uint64_t bucket_bytes = 0U;
+            std::uint64_t buckets_address = 0U;
+            std::uint64_t chains_address = 0U;
+            if (multiply_overflow(header[0], sizeof(std::uint32_t), bucket_bytes) ||
+                add_overflow(address, sizeof(header), buckets_address) ||
+                add_overflow(buckets_address, bucket_bytes, chains_address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "SysV hash table address overflows");
+            }
+            const std::uint32_t hash = elf_hash(name);
+            std::uint64_t bucket_offset = 0U;
+            std::uint64_t bucket_address = 0U;
+            if (multiply_overflow(hash % header[0], sizeof(std::uint32_t), bucket_offset) ||
+                add_overflow(buckets_address, bucket_offset, bucket_address)) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "SysV hash bucket address overflows");
+            }
+            std::uint32_t symbol_index = 0U;
+            error = read_guest(image, bucket_address, &symbol_index, sizeof(symbol_index));
+            if (!error.ok()) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    error.code, error.message);
+            }
+            std::uint32_t traversed = 0U;
+            while (symbol_index != STN_UNDEF && traversed < header[1]) {
+                auto candidate = inspect_symbol(symbol_index);
+                if (!candidate.ok() || candidate.value.has_value()) {
+                    return candidate;
+                }
+                std::uint64_t chain_offset = 0U;
+                std::uint64_t chain_address = 0U;
+                if (multiply_overflow(symbol_index, sizeof(std::uint32_t), chain_offset) ||
+                    add_overflow(chains_address, chain_offset, chain_address)) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                        EngineErrorCode::InvalidArgument, "SysV hash chain address overflows");
+                }
+                error = read_guest(image, chain_address, &symbol_index, sizeof(symbol_index));
+                if (!error.ok()) {
+                    return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                        error.code, error.message);
+                }
+                ++traversed;
+            }
+            if (symbol_index != STN_UNDEF) {
+                return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
+                    EngineErrorCode::InvalidArgument, "SysV hash chain is cyclic or out of bounds");
+            }
+            return EngineResult<std::optional<GuestResolvedSymbol>>::success(std::nullopt);
+        };
+
+        auto candidate = search_gnu();
+        if (!candidate.ok()) {
+            return EngineResult<GuestResolvedSymbol>::failure(
+                candidate.error.code, candidate.error.message);
+        }
+        if (!candidate.value.has_value()) {
+            candidate = search_sysv();
+            if (!candidate.ok()) {
+                return EngineResult<GuestResolvedSymbol>::failure(
+                    candidate.error.code, candidate.error.message);
+            }
+        }
+        if (candidate.value.has_value()) {
+            if (!candidate.value->weak) {
+                return EngineResult<GuestResolvedSymbol>::success(*candidate.value);
+            }
+            if (!first_weak.has_value()) {
+                first_weak = *candidate.value;
+            }
+        }
+    }
+    if (first_weak.has_value()) {
+        return EngineResult<GuestResolvedSymbol>::success(*first_weak);
+    }
+    return EngineResult<GuestResolvedSymbol>::failure(
+        EngineErrorCode::InvalidState,
+        "Guest symbol was not found in the configured object scope: " + name);
 }
 
 }  // namespace zerodroid::userspace
