@@ -315,7 +315,7 @@ No gate is marked passed by this source audit.
 
 ## 14. Next review sequence
 
-1. Locate and inspect the actual assembly implementation of `enter_guest`; verify the AArch64 process-entry ABI and initial stack.
+1. The actual `start.S` implementation of `enter_guest`, `sc`, `_start` and Plus `on_stack` is audited in [13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md](13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md); final disassembly and runtime ABI tests remain pending.
 2. Audit `kf_close_range()` and FD ownership/close semantics, including CLOEXEC and unshare flags.
 3. Trace the Guest dynamic linker and Bionic startup expectations against official Android GSI releases.
 4. Convert the findings into ZeroDroid's hardened exec transaction, ELF parser and runtime-state contracts.
