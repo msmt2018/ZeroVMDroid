@@ -19,7 +19,7 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/CMakeLists.txt` | Standalone C++17 static library and CTest target | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Instance, FD, syscall and error types | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD API | SOURCE-WRITTEN |
-| `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |\n| `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |\n| `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle API | SOURCE-WRITTEN |
 | `userspace-engine/src/runtime_instance.cpp` | Runtime state transitions and FD cleanup | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit Guest syscall handler registry | SOURCE-WRITTEN |
@@ -51,7 +51,7 @@ It does not yet:
 - support extended `PN_XNUM` program-header counts;
 - load the PT_INTERP executable;
 - resolve dynamic relocations, TLS relocations, RELRO or Android linker namespaces;
-- construct the complete initial stack, argv/envp and auxiliary vector;
+- load the PT_INTERP executable and resolve dynamic relocations;\n- construct the complete Android/Bionic initial stack contract, including platform-specific auxv policy;
 - implement the Guest dynamic linker or Bionic runtime;
 - enter the ELF entry point.
 
@@ -120,7 +120,7 @@ tested.
 | Evidence | Result |
 |---|---|
 | GitHub source writes | Committed to main |
-| GitHub Actions | Pending at time of this document update |
+| GitHub Actions run 16 (commit d9c3e1294548a0bd1986180d6886ff85c3200c57) | SUCCESS; Linux CI completed |\n| Guest initial-stack changes | SOURCE-WRITTEN; new CI run required |
 | Local Linux build | Not performed |
 | Android NDK build | Not performed |
 | Android device execution | Not performed |
