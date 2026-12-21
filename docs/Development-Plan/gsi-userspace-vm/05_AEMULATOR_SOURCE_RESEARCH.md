@@ -93,3 +93,10 @@ The Plus tree includes a dedicated `aemuseld` daemon and aemusel library interfa
 The first focused execution-path audit is recorded in [09_NATIVE_ARM64_SECCOMP_SIGSYS_AUDIT.md](09_NATIVE_ARM64_SECCOMP_SIGSYS_AUDIT.md). It inspects the Plus runner's BPF filter construction, IP-based runner/Guest distinction, syscall trap set, filter installation, SIGSYS register dispatch, private handler stack pool, signal-action mediation and initial ELF loader.
 
 Important evidence boundary: the audit confirms mechanisms present in source, not a successful build, real-device run, security proof or Android 8–18 compatibility result. The next source pass is the complete `trap2_base` syscall path, followed by clone/thread/TLS/futex and exec inheritance.
+
+
+## Third-stage syscall compatibility audit
+
+The complete Plus runner `trap2_base` switch has now been audited by syscall category in [10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md](10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md). The audit covers path/FD and metadata translation, Guest UID/GID/capability state, sockets/netlink, memory and kernel feature fallbacks, Binder/ashmem/ION/DMA heap/input ioctl paths, SELinux integration, BPF stand-ins, signal masks and raw errno behavior.
+
+The central architectural conclusion is unchanged: this is a compatibility layer inside a Host process, not a separate Guest kernel or namespace boundary. Several operations intentionally return synthetic success, and ordinary Host syscall pass-through remains subject to the Android app sandbox and Host SELinux. The document records these as risks and proposes explicit ZeroDroid EMULATE/REDIRECT/TRANSLATE/PASS_THROUGH/DENY/UNSUPPORTED policies. No runtime or compatibility test is claimed.
