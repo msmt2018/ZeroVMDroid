@@ -7,12 +7,11 @@
 namespace zerodroid::userspace {
 namespace {
 
-bool valid_interpreter_path(const std::string& path) {
+bool valid_guest_object_path(const std::string& path) {
     if (path.empty() || path.front() != '/' || path.size() > 4096U ||
-        path.find('\0') != std::string::npos) {
+        path.find('\\0') != std::string::npos) {
         return false;
     }
-
     std::size_t component_begin = 1U;
     while (component_begin <= path.size()) {
         const std::size_t separator = path.find('/', component_begin);
@@ -21,7 +20,7 @@ bool valid_interpreter_path(const std::string& path) {
             : separator;
         const std::string component =
             path.substr(component_begin, component_end - component_begin);
-        if (component == "..") {
+        if (component == "." || component == "..") {
             return false;
         }
         if (separator == std::string::npos) {
@@ -32,17 +31,25 @@ bool valid_interpreter_path(const std::string& path) {
     return true;
 }
 
-EngineError reject_unresolved_dependencies(
-    const GuestElfDynamicInfo& dynamic_info,
-    const char* object_name) {
-    if (!dynamic_info.dependencies.empty()) {
-        return {
-            EngineErrorCode::InvalidState,
-            std::string(object_name) +
-                " has DT_NEEDED dependencies; recursive Guest object loading is not implemented"
-        };
+std::string executable_guest_path(const std::vector<std::string>& arguments) {
+    if (!arguments.empty() && valid_guest_object_path(arguments.front())) {
+        return arguments.front();
     }
-    return EngineError::success();
+    return "/system/bin/guest-executable";
+}
+
+EngineResult<GuestObjectGraph> make_single_object_graph(
+    const std::string& path,
+    const std::vector<std::uint8_t>& bytes,
+    LoadedGuestElf image,
+    GuestElfDynamicInfo dynamic_info) {
+    GuestObjectGraph graph{};
+    graph.objects.push_back(GuestLoadedObject{
+        path, std::move(image), std::move(dynamic_info), {}
+    });
+    graph.root_index = 0U;
+    graph.total_file_bytes = bytes.size();
+    return EngineResult<GuestObjectGraph>::success(std::move(graph));
 }
 
 }  // namespace
@@ -50,6 +57,11 @@ EngineError reject_unresolved_dependencies(
 GuestProcess::GuestProcess(GuestProcessConfig config)
     : config_(std::move(config)),
       elf_loader_(config_.elf_options),
+      linker_(config_.linker_options),
+      object_graph_loader_(
+          config_.object_graph_options,
+          config_.elf_options,
+          config_.linker_options),
       stack_builder_(config_.stack_options) {}
 
 EngineError GuestProcess::fail_exec(
@@ -88,28 +100,31 @@ EngineError GuestProcess::exec(
         last_error_.clear();
     }
 
-    auto loaded = elf_loader_.load(executable, address_space);
-    if (!loaded.ok()) {
-        return fail_exec(previous_state, loaded.error);
+    auto initial_executable = elf_loader_.load(executable, address_space);
+    if (!initial_executable.ok()) {
+        return fail_exec(previous_state, initial_executable.error);
     }
 
-    std::optional<LoadedGuestElf> loaded_interpreter;
-    if (!loaded.value.interpreter.empty()) {
+    std::optional<GuestObjectGraph> interpreter_graph;
+    std::uintptr_t interpreter_entry = 0U;
+    std::uint64_t interpreter_base = 0U;
+    if (!initial_executable.value.interpreter.empty()) {
         if (file_reader == nullptr) {
             return fail_exec(
                 previous_state,
                 {EngineErrorCode::InvalidState,
                  "PT_INTERP requires a bounded GuestFileReader"});
         }
-        if (!valid_interpreter_path(loaded.value.interpreter)) {
+        if (!valid_guest_object_path(initial_executable.value.interpreter)) {
             return fail_exec(
                 previous_state,
                 {EngineErrorCode::InvalidArgument,
-                 "PT_INTERP path must be absolute and cannot traverse parent directories"});
+                 "PT_INTERP path must be absolute and traversal-free"});
         }
 
         auto interpreter_bytes = file_reader->read_file(
-            loaded.value.interpreter, config_.maximum_interpreter_size);
+            initial_executable.value.interpreter,
+            config_.maximum_interpreter_size);
         if (!interpreter_bytes.ok()) {
             return fail_exec(previous_state, interpreter_bytes.error);
         }
@@ -121,60 +136,95 @@ EngineError GuestProcess::exec(
                  "Guest interpreter image is empty or exceeds configured size limit"});
         }
 
-        auto interpreter = elf_loader_.load(interpreter_bytes.value, address_space);
-        if (!interpreter.ok()) {
-            return fail_exec(previous_state, interpreter.error);
+        auto loaded_interpreter = elf_loader_.load(interpreter_bytes.value, address_space);
+        if (!loaded_interpreter.ok()) {
+            return fail_exec(previous_state, loaded_interpreter.error);
         }
-        if (!interpreter.value.interpreter.empty()) {
+        if (!loaded_interpreter.value.interpreter.empty()) {
+            return fail_exec(
+                previous_state,
+                {EngineErrorCode::InvalidArgument, "nested PT_INTERP is rejected"});
+        }
+
+        auto graph = object_graph_loader_.load(
+            initial_executable.value.interpreter,
+            interpreter_bytes.value,
+            address_space,
+            *file_reader);
+        if (!graph.ok()) {
+            return fail_exec(previous_state, graph.error);
+        }
+        for (GuestLoadedObject& object : graph.value.objects) {
+            if (!object.image.interpreter.empty()) {
+                return fail_exec(
+                    previous_state,
+                    {EngineErrorCode::InvalidArgument,
+                     "PT_INTERP in a dependency object is rejected"});
+            }
+            const EngineError relocation = linker_.relocate(object.image, resolver);
+            if (!relocation.ok()) {
+                return fail_exec(previous_state, relocation);
+            }
+        }
+        const LoadedGuestElf& root =
+            graph.value.objects[graph.value.root_index].image;
+        interpreter_entry = root.entry_point;
+        interpreter_base = static_cast<std::uint64_t>(root.load_bias);
+        interpreter_graph.emplace(std::move(graph.value));
+    }
+
+    EngineResult<GuestObjectGraph> executable_graph =
+        EngineResult<GuestObjectGraph>::failure(
+            EngineErrorCode::InternalError, "Guest executable graph was not initialized");
+    if (file_reader != nullptr) {
+        executable_graph = object_graph_loader_.load(
+            executable_guest_path(arguments),
+            executable,
+            address_space,
+            *file_reader);
+    } else {
+        auto dynamic = linker_.inspect(initial_executable.value);
+        if (!dynamic.ok()) {
+            return fail_exec(previous_state, dynamic.error);
+        }
+        if (!dynamic.value.dependencies.empty()) {
+            return fail_exec(
+                previous_state,
+                {EngineErrorCode::InvalidState,
+                 "DT_NEEDED requires a bounded GuestFileReader"});
+        }
+        executable_graph = make_single_object_graph(
+            executable_guest_path(arguments),
+            executable,
+            std::move(initial_executable.value),
+            std::move(dynamic.value));
+    }
+    if (!executable_graph.ok()) {
+        return fail_exec(previous_state, executable_graph.error);
+    }
+
+    for (GuestLoadedObject& object : executable_graph.value.objects) {
+        if (!object.image.interpreter.empty()) {
             return fail_exec(
                 previous_state,
                 {EngineErrorCode::InvalidArgument,
-                 "nested PT_INTERP is rejected"});
+                 "PT_INTERP is only valid on the executable root object"});
         }
-
-        auto interpreter_dynamic = linker_.inspect(interpreter.value);
-        if (!interpreter_dynamic.ok()) {
-            return fail_exec(previous_state, interpreter_dynamic.error);
+        const EngineError relocation = linker_.relocate(object.image, resolver);
+        if (!relocation.ok()) {
+            return fail_exec(previous_state, relocation);
         }
-        const EngineError interpreter_dependencies =
-            reject_unresolved_dependencies(interpreter_dynamic.value, "Guest interpreter");
-        if (!interpreter_dependencies.ok()) {
-            return fail_exec(previous_state, interpreter_dependencies);
-        }
-
-        const EngineError interpreter_relocation =
-            linker_.relocate(interpreter.value, resolver);
-        if (!interpreter_relocation.ok()) {
-            return fail_exec(previous_state, interpreter_relocation);
-        }
-        loaded_interpreter.emplace(std::move(interpreter.value));
     }
 
-    auto executable_dynamic = linker_.inspect(loaded.value);
-    if (!executable_dynamic.ok()) {
-        return fail_exec(previous_state, executable_dynamic.error);
-    }
-    const EngineError executable_dependencies =
-        reject_unresolved_dependencies(executable_dynamic.value, "Guest executable");
-    if (!executable_dependencies.ok()) {
-        return fail_exec(previous_state, executable_dependencies);
-    }
-
-    const EngineError relocation_error = linker_.relocate(loaded.value, resolver);
-    if (!relocation_error.ok()) {
-        return fail_exec(previous_state, relocation_error);
-    }
-
-    const std::uint64_t interpreter_base = loaded_interpreter.has_value()
-        ? static_cast<std::uint64_t>(loaded_interpreter->load_bias)
-        : 0U;
+    const LoadedGuestElf& executable_root =
+        executable_graph.value.objects[executable_graph.value.root_index].image;
     const std::vector<GuestAuxiliaryEntry> auxiliary_entries{
-        {AT_PHDR, static_cast<std::uint64_t>(loaded.value.program_header_address)},
-        {AT_PHENT, loaded.value.program_header_entry_size},
-        {AT_PHNUM, loaded.value.program_header_count},
+        {AT_PHDR, static_cast<std::uint64_t>(executable_root.program_header_address)},
+        {AT_PHENT, executable_root.program_header_entry_size},
+        {AT_PHNUM, executable_root.program_header_count},
         {AT_PAGESZ, GuestAddressSpace::page_size()},
         {AT_BASE, interpreter_base},
-        {AT_ENTRY, static_cast<std::uint64_t>(loaded.value.entry_point)}
+        {AT_ENTRY, static_cast<std::uint64_t>(executable_root.entry_point)}
     };
     auto stack = stack_builder_.build(
         address_space, arguments, environment, auxiliary_entries);
@@ -183,8 +233,8 @@ EngineError GuestProcess::exec(
     }
 
     auto candidate = std::make_unique<Image>();
-    candidate->executable = std::move(loaded.value);
-    candidate->interpreter = std::move(loaded_interpreter);
+    candidate->executable_graph = std::move(executable_graph.value);
+    candidate->interpreter_graph = std::move(interpreter_graph);
     candidate->initial_stack = std::move(stack.value);
 
     {
@@ -228,10 +278,13 @@ GuestProcessSnapshot GuestProcess::snapshot() const {
     result.state = state_;
     result.exit_code = exit_code_;
     result.last_error = last_error_;
-    if (image_) {
-        result.entry_point = image_->interpreter.has_value()
-            ? image_->interpreter->entry_point
-            : image_->executable.entry_point;
+    if (image_ && !image_->executable_graph.objects.empty()) {
+        const LoadedGuestElf& executable =
+            image_->executable_graph.objects[image_->executable_graph.root_index].image;
+        result.entry_point = image_->interpreter_graph.has_value()
+            ? image_->interpreter_graph->objects[
+                  image_->interpreter_graph->root_index].image.entry_point
+            : executable.entry_point;
         result.stack_pointer = image_->initial_stack.stack_pointer;
     }
     return result;
