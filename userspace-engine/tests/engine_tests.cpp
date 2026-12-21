@@ -4,6 +4,7 @@
 #include "zerodroid/userspace_engine/guest_initial_stack.h"
 #include "zerodroid/userspace_engine/guest_linker.h"
 #include "zerodroid/userspace_engine/guest_memory.h"
+#include "zerodroid/userspace_engine/guest_process.h"
 #include "zerodroid/userspace_engine/runtime_instance.h"
 #include "zerodroid/userspace_engine/syscall_dispatcher.h"
 
@@ -204,6 +205,26 @@ int main() {
     assert(loaded_elf.value.program_header_address >= loaded_elf.value.image_begin);
     assert(loaded_elf.value.program_header_count == 1U);
     assert(loaded_elf.value.interpreter.empty());
+
+    GuestProcess process(GuestProcessConfig{77U, {}, {}});
+    assert(process.snapshot().state == GuestProcessState::New);
+    const auto process_exec = process.exec(
+        elf_image, address_space, {"/system/bin/test"}, {"ANDROID_ROOT=/system"});
+    assert(process_exec.ok());
+    const GuestProcessSnapshot ready_process = process.snapshot();
+    assert(ready_process.state == GuestProcessState::Ready);
+    assert(ready_process.entry_point != 0U);
+    assert((ready_process.stack_pointer & 0xFU) == 0U);
+    assert(!process.start().ok());
+    assert(process.snapshot().state == GuestProcessState::Ready);
+    assert(!process.mark_exited(0).ok());
+    assert(process.snapshot().state == GuestProcessState::Ready);
+    assert(!process.exec(
+        invalid_elf, address_space, {"/system/bin/bad"}, {}).ok());
+    const GuestProcessSnapshot rolled_back_process = process.snapshot();
+    assert(rolled_back_process.state == GuestProcessState::Ready);
+    assert(rolled_back_process.entry_point == ready_process.entry_point);
+    assert(rolled_back_process.stack_pointer == ready_process.stack_pointer);
 
     std::uint8_t bss_byte = 1U;
     assert(loaded_elf.value.memory.read(512U, &bss_byte, sizeof(bss_byte)).ok());
