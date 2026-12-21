@@ -460,6 +460,16 @@ int main() {
     assert(object_graph.value.objects[0].dependencies.size() == 1U);
     assert(object_graph.value.objects[1].path == "/system/lib64/libdep.so");
 
+    MapGuestFileReader cyclic_graph_reader({
+        {"/system/lib64/libdep.so", make_dependency_aarch64_elf("libdep.so")}
+    });
+    const auto cyclic_graph = graph_loader.load(
+        "/system/bin/graph-test", dependency_root, address_space, cyclic_graph_reader);
+    assert(cyclic_graph.ok());
+    assert(cyclic_graph.value.objects.size() == 2U);
+    assert(cyclic_graph.value.objects[1].dependencies.size() == 1U);
+    assert(cyclic_graph.value.objects[1].dependencies[0] == 1U);
+
     GuestObjectGraphOptions constrained_graph_options{};
     constrained_graph_options.maximum_objects = 1U;
     GuestObjectGraphLoader constrained_graph_loader(constrained_graph_options);
