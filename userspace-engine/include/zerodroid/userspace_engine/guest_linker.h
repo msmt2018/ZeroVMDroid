@@ -10,6 +10,8 @@
 
 namespace zerodroid::userspace {
 
+struct GuestLoadedObject;
+
 struct GuestElfDependency final {
     std::string name;
 };
@@ -56,6 +58,12 @@ public:
     [[nodiscard]] EngineError relocate(
         LoadedGuestElf& image,
         const GuestSymbolResolver& resolver = {}) const;
+
+    [[nodiscard]] EngineResult<GuestResolvedSymbol> resolve_symbol(
+        const std::vector<GuestLoadedObject>& scope,
+        const std::string& name,
+        std::uint8_t requested_binding,
+        std::uint8_t requested_type) const;
 
 private:
     GuestLinkerOptions options_;
