@@ -240,3 +240,32 @@ Verification boundary:
   are queued or in progress. No current-head CI pass is claimed.
 - Android NDK, device execution and actual GSI dynamic-linker compatibility remain
   unverified. Full Bionic namespace semantics, GNU unique and IFUNC remain pending.
+
+
+### 2026-12-22 — GNU RELRO protection
+
+- `GuestElfLoader` retains PT_GNU_RELRO program-header metadata in the loaded
+  image's segment list.
+- `GuestLinker::inspect()` validates that the RELRO range belongs to readable
+  mapped PT_LOAD memory and rejects duplicate or invalid ranges.
+- `GuestLinker::relocate()` applies all staged RELA writes first, then rounds
+  the RELRO range to host page boundaries and changes it to read-only with
+  `GuestMemoryRegion::protect()`.
+- `LoadedGuestElf::relro_applied` records successful protection. Repeated
+  relocation after RELRO has been applied is rejected.
+- Tests cover relocation-before-RELRO, readable relocated data after protection,
+  repeated relocation rejection and an out-of-mapping RELRO range.
+
+Current verification:
+
+- Latest repository HEAD: `c12aad6079b065f1da68915210ac5ea6f6f0c02f`.
+- The version parser's first CI run failed due two stale `string_address`
+  identifiers; these were corrected in a later commit.
+- Intermediate resolver CI runs failed because the resolver signature and
+  GuestProcess callback had not yet both been updated to carry version names.
+  The callback and test adapter have since been updated.
+- CI runs for the corrected version-aware resolver, version fixtures and RELRO
+  changes are queued/in progress. The latest HEAD has not yet been verified.
+- Linux runtime behavior of mprotect and Android NDK compatibility still need
+  CI/device verification. RELRO is applied per object after that object's
+  relocation pass; the whole graph remains a candidate until GuestProcess commit.
