@@ -6,6 +6,7 @@ include(CTest)
 add_library(zerodroid_userspace_engine STATIC
     src/guest_arm64_abi.cpp
     src/guest_elf_loader.cpp
+    src/guest_linker.cpp
     src/guest_fd_table.cpp
     src/guest_initial_stack.cpp
     src/guest_memory.cpp
