@@ -220,7 +220,7 @@ EngineError GuestProcess::exec(
     }
 
     const auto make_scope = [](const GuestObjectGraph& graph, std::size_t requester) {
-        std::vector<GuestLoadedObject> scope;
+        std::vector<const GuestLoadedObject*> scope;
         if (requester >= graph.objects.size()) {
             return scope;
         }
@@ -229,17 +229,17 @@ EngineError GuestProcess::exec(
         scope.reserve(indices.size());
         for (const std::size_t index : indices) {
             if (index < graph.objects.size()) {
-                scope.push_back(graph.objects[index]);
+                scope.push_back(&graph.objects[index]);
             }
         }
         if (scope.empty() && graph.root_index < graph.objects.size()) {
-            scope.push_back(graph.objects[graph.root_index]);
+            scope.push_back(&graph.objects[graph.root_index]);
         }
         return scope;
     };
     const auto make_graph_resolver = [this, &resolver](
-        std::vector<GuestLoadedObject> primary_scope,
-        std::vector<GuestLoadedObject> secondary_scope) {
+        std::vector<const GuestLoadedObject*> primary_scope,
+        std::vector<const GuestLoadedObject*> secondary_scope) {
         return GuestSymbolResolver(
             [this, primary_scope = std::move(primary_scope),
              secondary_scope = std::move(secondary_scope), &resolver](
@@ -265,12 +265,12 @@ EngineError GuestProcess::exec(
                 return resolved;
             });
     };
-    const std::vector<GuestLoadedObject> executable_root_scope =
+    const std::vector<const GuestLoadedObject*> executable_root_scope =
         make_scope(executable_graph.value, executable_graph.value.root_index);
     const std::vector<GuestLoadedObject> interpreter_root_scope =
         interpreter_graph.has_value()
             ? make_scope(*interpreter_graph, interpreter_graph->root_index)
-            : std::vector<GuestLoadedObject>{};
+            : std::vector<const GuestLoadedObject*>{};
 
     if (interpreter_graph.has_value()) {
         for (std::size_t index = 0U; index < interpreter_graph->objects.size(); ++index) {
