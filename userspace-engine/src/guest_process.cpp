@@ -267,7 +267,7 @@ EngineError GuestProcess::exec(
     };
     const std::vector<const GuestLoadedObject*> executable_root_scope =
         make_scope(executable_graph.value, executable_graph.value.root_index);
-    const std::vector<GuestLoadedObject> interpreter_root_scope =
+    const std::vector<const GuestLoadedObject*> interpreter_root_scope =
         interpreter_graph.has_value()
             ? make_scope(*interpreter_graph, interpreter_graph->root_index)
             : std::vector<const GuestLoadedObject*>{};
