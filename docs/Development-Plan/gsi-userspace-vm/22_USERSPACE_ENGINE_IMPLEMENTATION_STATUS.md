@@ -211,3 +211,32 @@ Verification boundary:
   recorded in this section. Those later commits require a new CI run; they are
   not yet marked COMPILED or UNIT-TESTED.
 - Android NDK compilation, Android device execution and GSI boot remain unverified.
+
+
+### 2026-12-22 — ELF symbol version metadata and version-aware lookup
+
+- `GuestElfDynamicInfo` now records DT_VERSYM, DT_VERDEF/DT_VERDEFNUM and
+  DT_VERNEED/DT_VERNEEDNUM metadata, including per-symbol version indices,
+  provider definitions and consumer requirements.
+- `GuestLinker::inspect()` validates version table addresses, symbol-table bounds,
+  version indices, auxiliary chains, record counts and chain termination.
+- `GuestSymbolResolver` now carries the required version name from the importing
+  object's DT_VERNEED metadata to the provider lookup.
+- `GuestLinker::resolve_symbol()` matches requested version names against provider
+  definitions. Unversioned lookup excludes non-default hidden versions.
+- Tests include versioned provider and consumer fixtures, matching and mismatching
+  version lookup, malformed definition-chain rejection and a versioned cross-object
+  GLOB_DAT relocation.
+
+Verification boundary:
+
+- The earlier cross-object test run 50873632921 failed at compile time because
+  the synthetic fixture used a multi-character '\\0' literal. The fixture and
+  GuestProcess path validation literals have since been corrected.
+- The first version metadata parser run 50875242208 failed because two parser
+  references still used a local string_address variable. The parser was corrected
+  to use a validated version_string_address; later commits contain that correction.
+- CI runs for the corrected parser, version-aware resolver and versioned fixtures
+  are queued or in progress. No current-head CI pass is claimed.
+- Android NDK, device execution and actual GSI dynamic-linker compatibility remain
+  unverified. Full Bionic namespace semantics, GNU unique and IFUNC remain pending.
