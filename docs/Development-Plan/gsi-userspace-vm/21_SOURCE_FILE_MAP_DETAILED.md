@@ -179,7 +179,7 @@ The following paths now exist as ZeroDroid-owned source under `userspace-engine/
 | `userspace-engine/CMakeLists.txt` | Standalone C++17 library and CTest build | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Runtime, error, FD and syscall ABI-neutral types | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD ownership API | SOURCE-WRITTEN |
-| `userspace-engine/src/guest_fd_table.cpp` | FD install, duplicate, lookup, close and teardown | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_fd_table.cpp` | FD install, duplicate, lookup, close and teardown | SOURCE-WRITTEN |\n| `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | argv/envp/auxv initial-stack data contract | SOURCE-WRITTEN |\n| `userspace-engine/src/guest_initial_stack.cpp` | bounded stack layout, 16-byte alignment and AT_RANDOM generation | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime instance configuration and lifecycle | SOURCE-WRITTEN |
 | `userspace-engine/src/runtime_instance.cpp` | Runtime lifecycle state machine | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit syscall handler registry | SOURCE-WRITTEN |
