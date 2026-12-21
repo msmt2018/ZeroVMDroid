@@ -14,7 +14,7 @@ bool GuestArm64Abi::host_supports_native_execution() noexcept {
 
 EngineError GuestArm64Abi::validate_entry(
     std::uint64_t entry_point,
-    std::uint64_t stack_pointer) noexcept {
+    std::uint64_t stack_pointer) {
     if (!host_supports_native_execution()) {
         return EngineError{
             EngineErrorCode::InvalidState,
