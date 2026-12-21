@@ -2,6 +2,7 @@
 
 #include "zerodroid/userspace_engine/engine_types.h"
 #include "zerodroid/userspace_engine/guest_initial_stack.h"
+#include "zerodroid/userspace_engine/guest_file_reader.h"
 #include "zerodroid/userspace_engine/guest_linker.h"
 
 #include <cstdint>
@@ -26,6 +27,7 @@ struct GuestProcessConfig final {
     std::uint64_t process_id{0U};
     GuestElfLoadOptions elf_options{};
     GuestInitialStackOptions stack_options{};
+    std::size_t maximum_interpreter_size{256U * 1024U * 1024U};
 };
 
 struct GuestProcessSnapshot final {
@@ -48,7 +50,8 @@ public:
         const GuestAddressSpace& address_space,
         const std::vector<std::string>& arguments,
         const std::vector<std::string>& environment,
-        const GuestSymbolResolver& resolver = {});
+        const GuestSymbolResolver& resolver = {},
+        const GuestFileReader* file_reader = nullptr);
 
     [[nodiscard]] EngineError start();
     [[nodiscard]] EngineError mark_exited(std::int32_t exit_code);
@@ -57,6 +60,7 @@ public:
 private:
     struct Image final {
         LoadedGuestElf executable;
+        std::optional<LoadedGuestElf> interpreter;
         GuestInitialStack initial_stack;
     };
 
