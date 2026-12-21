@@ -14,13 +14,13 @@
 - [Hypervisor / Stage-2 / VGIC / IOMMU / SMMU 源码地图](virtualization/README.md)
 
 
-**面向 Android 手机端的免 Root Android 虚拟化与兼容运行时**
+**ZeroDroid 的主产品路线：官方 Android GSI ARM64 用户态运行时。**
 
-> 技术方向：用户态进程级容器化（User-space Process Containerization）+ 混合指令转译（Hybrid Instruction Translation）+ 受控系统调用/运行时兼容层（System-call & Runtime Compatibility Layer）+ 原生虚拟机后端（KVM / Gunyah / GZVM / AVF，在设备支持时启用）。
+主线以官方 AOSP GSI / Google GMS GSI 为输入，运行 Guest ARM64 用户态组件，使用 Host Android Linux Kernel，并通过受控 syscall、Binder、属性、共享内存、虚拟设备与图形兼容层提供 Guest 运行环境。该路线不启动独立 Guest Kernel，不宣称 Hypervisor 级隔离，也不要求普通 APK 获得 Host root、KVM 或 AVF 权限。
 
-ZeroVMDroid 的目标是在不要求宿主设备 Root 的前提下，导入 Android ROM / GSI，解析镜像和系统组件，并根据宿主设备能力选择合适的运行后端。除设备已开放的原生虚拟化能力外，项目研究两种互补的免 Root 技术路线：路线一“用户态 Binder + 容器隔离”同时包含共享宿主内核容器与内置独立 Guest Kernel Runtime 两种执行形态；路线二不采用 QEMU/AEmulator；若研究纯用户态系统模拟，必须作为独立实验引擎实现 CPU 执行、Guest 内存、异常/中断和虚拟设备，且不得冒充 Hypervisor 级隔离。独立 Guest Kernel 必须由 ZeroDroid 自主 Native VMM/Hypervisor backend 执行，并具备 Guest 内存、异常/中断和虚拟设备能力。两条路线的系统完整度、性能和隔离边界不同，不能混称为同一种虚拟机。项目不把利用系统漏洞提权或 Hook 宿主系统并绕过安全边界作为成立前提。
+完整 Guest Kernel + AVF/KVM/Gunyah/GZVM 是独立研究路线，必须单独定义 Guest Kernel、boot artifacts、vCPU、内存、异常/中断、设备模型和 Binder 域，不得与共享内核用户态运行时混称。
 
-**本项目需要识别 GSI 内置的 AVF 用户空间栈，但不能把它与可独立工作的 Hypervisor 混为一谈。** 某些 Android 13+ AOSP 产品配置可以把 `com.android.virt` APEX、`virtualizationservice`、`crosvm`、`vm` 工具和 Microdroid 工件编入系统镜像；GSI 是否实际包含、启用并能运行这些组件，必须检查镜像内容与产品配置，不能只按 Android 版本推断。pKVM 则由匹配的 GKI/内核构建并在设备启动链的 EL2 阶段初始化；`pvmfw`、Bootloader 信任链、固件、CPU 虚拟化扩展和设备策略也参与其中。因此，system.img 中存在 AVF 用户空间组件，不代表它单独携带可在任意宿主上工作的 pKVM，也不代表 L1 Guest 自动拥有创建 L2 VM 的能力。
+**权威设计入口：** [ZeroDroid 主设计与阶段实施计划](docs/Development-Plan/gsi-userspace-vm/20_MASTER_DESIGN_AND_IMPLEMENTATION_PLAN.md)、[详细源码文件地图](docs/Development-Plan/gsi-userspace-vm/21_SOURCE_FILE_MAP_DETAILED.md)、[产品目标](docs/Development-Plan/gsi-userspace-vm/00_PRIMARY_OBJECTIVE.md)。README 后续章节中的多后端、Guest Kernel 和 Hypervisor 内容作为独立研究资料阅读；与上述主线冲突时，以 GSI userspace-vm 目录下的权威设计为准。
 
 ## 目录
 
