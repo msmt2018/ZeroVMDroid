@@ -1,102 +1,59 @@
 # Source File Map
 
-## Repository baseline
+> Repository: msmt2018/ZeroVMDroid, branch main. Updated 2026-12-21.
+> Distinguish existing repository content, upstream mirrors and proposed implementation files.
 
-Repository: msmt2018/ZeroVMDroid, branch main. The root Git tree at the audited revision is non-truncated and contains .github, README.md, docs, sources and third_party. The third_party subtree contains a large set of upstream source mirrors.
+## Current top-level tree
 
-## Existing project documentation
+Verified entries: .github/, README.md, docs/, sources/ and third_party/. The root listing does not establish a production Android application build. Outer build entry-point and complete source inventory remain to be audited.
 
-- docs/architecture/zero-root-gsi-virtualization-overall-plan.md
-- docs/architecture/non-root-runtime-backends.md
-- docs/architecture/gsi-guest-boot-and-rom-adaptation-guide.md
-- docs/architecture/guest-display-runtime-session-activity-plan.md
-- docs/architecture/angle-graphics-backend-integration-plan.md
-- docs/architecture/dual-engine-implementation-blueprint.md
-- docs/development/MASTER_DEVELOPMENT_PLAN.md
-- docs/development/SOURCE_CODE_MAP.md
-- docs/development/UPSTREAM_SOURCE_ADDITIONS.md
+## Existing design documents
 
-These are materials to reconcile, not proof that planned modules are implemented.
+The authoritative userspace series is 00–04, 05_AEMULATOR_SOURCE_RESEARCH.md, 06_AOSP_GSI_RELEASE_MATRIX.md, 07_GSI_ARTIFACT_FORMATS.md, 08_GSI_CONTAINER_PARSER.md, 09_ANDROID_SPARSE_FORMAT.md, 10_EXT4_READER.md, 11_EROFS_READER.md, 12_DYNAMIC_PARTITION_PARSER.md, 13_GSI_METADATA_ANALYZER.md, 14_ANDROID_INIT_LANGUAGE.md, 15_VINTF_COMPATIBILITY.md, 16_GSI_IMPORT_PIPELINE.md, 17_GSI_INSTANCE_STORAGE.md, 18_GUEST_GRAPHICS_DISPLAY_PIPELINE.md and 19_MULTI_INSTANCE_ACTIVITY_LIFECYCLE.md.
 
-## Upstream source mirrors
+New integrated references:
+- 20_MASTER_DESIGN_AND_IMPLEMENTATION_PLAN.md
+- 21_SOURCE_FILE_MAP_DETAILED.md
 
-- third_party/upstream/AEmulator-main/
-- third_party/upstream/AEmulator-Plus-main/
-- third_party/upstream/DroidVM-master/
-- third_party/upstream/RedMagicEMU-main/
-- third_party/upstream/anbox-master/
-- third_party/upstream/android-system-core/
-- third_party/upstream/android-virtualization-framework/
-- third_party/upstream/cuttlefish/
-- third_party/upstream/gfxstream/
-- third_party/upstream/mesa/
-- third_party/upstream/virglrenderer/
-- third_party/upstream/waydroid-main/
-- additional imported kernel, Binder, storage, graphics and utility projects.
+Focused source audit reports include:
+- 09_NATIVE_ARM64_SECCOMP_SIGSYS_AUDIT.md
+- 10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md
+- 11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md
+- 12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md
+- 13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md
+- 14_GUEST_FD_LIFECYCLE_AND_CLOSE_RANGE_AUDIT.md
 
-## Verified AEmulator tree inventory
+Numeric prefixes collide between older feature specifications and later audit reports. Always use complete filenames.
 
-The two AEmulator subtree recursive Git Tree API results were individually fetched by subtree SHA and both returned `truncated=false`.
+## Upstream mirror inventory
 
-| Snapshot | Imported revision | Blobs | Trees | Important top-level source groups |
-|---|---|---:|---:|---|
-| AEmulator-main | `3b97ed585e484395c455aca7338d7ddcbf955d9f` | 2,039 | 169 | app, native, tools, docs, rom, tests |
-| AEmulator-Plus-main | `98576099b268ccd6fc6c4cce848b77b8e6c71da6` | 5,353 | 457 | app, native, tools, docs, rom, tests |
+Immediate directories under third_party/upstream include AEmulator-main, AEmulator-Plus-main, DroidVM-master, RedMagicEMU-main, adb, anbox-master, anbox-modules-master, waydroid-main, iDroid-main, android-common-kernel, android-system-core, android-system-extras, android-update-engine, android-virtualization-framework, aosp-manifest, avb, libvintf, sepolicy, crosvm, cuttlefish, goldfish-device, goldfish-kernel, Gunyah projects, kernel-binder, kernel-configs, kernel-manifest, kernel-virtio-msg, kernel-virtual-device, linux-upstream, gfxstream, mesa, virglrenderer, swiftshader, libdrm, libdmabufheap, Vulkan headers/loader, mkbootimg, payload-dumper-go, e2fsprogs, erofs-utils, f2fs-tools and supporting libraries.
 
-AEmulator-main notable file counts: 1,186 .so, 148 .rc, 97 .c, 60 .kt, 28 .java, 24 .h, 20 .s and 196 .xml. AEmulator-Plus-main contains 4,048 files under app/, 1,106 under native/, 93 under tools/, 48 under docs/, 19 under rom/ and 14 under tests/. These are snapshot inventory counts, not source ownership or implementation quality judgments.
+This is an inventory, not a completed source audit or a declaration that all mirrors are production dependencies. Preserve upstream license and revision metadata.
 
-## Embedded build roots
+## AEmulator snapshot inventory
 
-Both embedded snapshots contain:
-- settings.gradle.kts
-- build.gradle.kts
-- app/build.gradle.kts
-- gradle wrapper files
-- Native build definitions, including Android.bp in the Plus native tree.
+| Snapshot | Imported revision | Tree SHA | Blobs | Trees |
+|---|---|---|---:|---:|
+| AEmulator-main | 3b97ed585e484395c455aca7338d7ddcbf955d9f | 3e982701d71215414377ca6c1152e75853895151 | 2,039 | 169 |
+| AEmulator-Plus-main | 98576099b268ccd6fc6c4cce848b77b8e6c71da6 | 1cc4f7d3b49677b4db4dbe0c5424e264656111b3 | 5,353 | 457 |
 
-The outer ZeroVMDroid root and embedded upstream build roots are distinct. Do not infer outer project build absence from an incomplete earlier listing. Outer build entry-point audit remains separate.
+Both recursive Git tree results were non-truncated. Deduplicated analysis identified 1,797 unique blob contents across the snapshots. This count includes non-source files and is not an audited-file count.
 
-## High-value native paths
+## Existing focused audit status
 
-AEmulator-main:
-- native/guest64/<release>/run64.c
-- native/guest64/<release>/bclient.c
-- native/guest64/<release>/binderd.c
-- native/guest64/<release>/bproto.h
-- native/guestshim/aemushim.c
-- native/guestshim/ashmem.c
-- native/hostjni/dhdrun.c
-- native/hostjni/hostjni.c
-- native/glbridge/guest.c
-- native/glbridge/host.c
-- native/glbuf/glbuf.c
-- native/glroute/route.c
-- native/glsplit/split.c
+P09–P14 source-level reviews cover selected AEmulator runner, seccomp/SIGSYS, syscall, process/thread, ELF/entry and FD paths. They are not build or real-device tests. Full audit of the 1,797 unique blobs is not complete.
 
-AEmulator-Plus adds/extends:
-- native/aemu_selinux/
-- native/selinux64_state.h
-- native/guest64/<release>/
-- native/glbridge/
-- native/archive/
-- native/allocsvc/
-- native HAL and device compatibility components.
+## Target implementation map
 
-Detailed evidence is in 05_AEMULATOR_SOURCE_RESEARCH.md.
+See 21_SOURCE_FILE_MAP_DETAILED.md for proposed source paths, responsibilities, dependencies, upstream anchors and mandatory audit metadata. Planned paths are not existing files unless explicitly marked.
 
-## Target ZeroDroid source groups
+## Outstanding inventory
 
-- gsi/artifact, sparse, ext4, erofs, partition, analyzer, profile and instance-storage: documents 08–17.
-- graphics/graphics-api, graphics-display, graphics-session, graphics-frame, graphics-transport, graphics-buffer, graphics-sync, graphics-guest, graphics-host, graphics-compositor, graphics-capture and graphics-diagnostics: document 18.
-- app/activity, app/instance, app/display, app/service, app/ui/vm_display and app/viewmodel: document 19.
-
-These are logical target groups, not existing file paths or implemented modules.
-
-## Remaining inventory tasks
-
-1. Audit the outer ZeroVMDroid sources/ and docs/ trees and locate any outer build root.
-2. Record complete native source path manifests for each AEmulator snapshot in bounded batches.
-3. Review all native files by subsystem, de-duplicate identical versioned sources by blob SHA, and record actual diffs.
-4. Classify bundled .so/JAR/ROM assets separately from source code.
-5. Record per-file license provenance and local modifications.
-6. Reconcile upstream capabilities with ZeroDroid requirements; do not copy wholesale.
+1. Enumerate complete outer sources/, docs/ and .github/ trees and locate actual build root.
+2. Generate machine-readable path manifests for all upstream mirrors.
+3. Classify source, generated code, binary assets, ROM artifacts, tests and docs.
+4. Deduplicate identical source blobs by SHA and record version-specific changes.
+5. Review license provenance before reuse.
+6. Complete subsystem-by-subsystem source audit and map findings to target files.
+7. Track source audit, build validation and device qualification independently.
