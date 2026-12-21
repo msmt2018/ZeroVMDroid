@@ -10,6 +10,7 @@
 - [多 Hypervisor 后端架构与 ARM64 设备能力模型（KVM / Gunyah / GZVM / AVF）](docs/architecture/multi-hypervisor-backend-architecture.md)
 - [上游源码清单、许可证与克隆导入说明](docs/development/UPSTREAM_SOURCE_ADDITIONS.md)
 - [双内核、Hypervisor 隔离源码与 Kleaf 构建计划](docs/architecture/dual-kernel-hypervisor-isolation-build-plan.md)
+- [设备级 VM 隔离验收矩阵](docs/validation/device-isolation-qualification.md)
 - [Hypervisor / Stage-2 / VGIC / IOMMU / SMMU 源码地图](virtualization/README.md)
 
 

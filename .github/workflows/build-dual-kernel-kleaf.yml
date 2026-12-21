@@ -7,8 +7,8 @@ on:
         description: Successful run ID of Sync virtualization and isolation sources
         required: true
         type: string
-      bazel_target:
-        description: Kleaf distribution target in the synced ACK tree
+      bazel_dist_target:
+        description: AArch64 Kleaf distribution target in the synced ACK tree
         required: true
         default: //common:kernel_aarch64_dist
         type: string
@@ -16,6 +16,10 @@ on:
 permissions:
   actions: read
   contents: read
+
+concurrency:
+  group: dual-kleaf-${{ inputs.source_run_id }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -28,10 +32,20 @@ jobs:
         include:
           - role: host-gki
             config_doc: kernel/host-gki/kleaf/BUILD_CONFIG.md
+            fragment_source: kernel/host-gki/configs/base.fragment
+            fragment_name: zerodroid_host_gki.fragment
+            fragment_label: //common:zerodroid_host_gki.fragment
+            config_target: //common:kernel_aarch64_config
             output: out/host-gki
+            required_symbols: "CONFIG_KVM CONFIG_KVM_ARM_HOST CONFIG_IOMMU_SUPPORT CONFIG_ARM_SMMU CONFIG_ARM_SMMU_V3"
           - role: guest-kernel
             config_doc: kernel/guest-kernel/kleaf/BUILD_CONFIG.md
+            fragment_source: kernel/guest-kernel/configs/base.fragment
+            fragment_name: zerodroid_guest_kernel.fragment
+            fragment_label: //common:zerodroid_guest_kernel.fragment
+            config_target: //common:kernel_aarch64_config
             output: out/guest-kernel
+            required_symbols: "CONFIG_VIRTIO CONFIG_VIRTIO_MMIO CONFIG_VIRTIO_BLK CONFIG_VIRTIO_NET CONFIG_VIRTIO_CONSOLE CONFIG_ANDROID_BINDER_IPC CONFIG_ANDROID_BINDERFS"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,54 +62,95 @@ jobs:
           path: source-bundle
           merge-multiple: true
 
-      - name: Verify source tree and target
+      - name: Prepare isolated Kleaf configuration
         shell: bash
         env:
-          TARGET: ${{ inputs.bazel_target }}
-          OUTPUT: ${{ matrix.output }}
+          FRAGMENT_SOURCE: ${{ matrix.fragment_source }}
+          FRAGMENT_NAME: ${{ matrix.fragment_name }}
         run: |
           set -Eeuo pipefail
-          test -d source-bundle/kernel/upstream/ack/common
-          test -x source-bundle/kernel/upstream/ack/tools/bazel
+          ROOT="$GITHUB_WORKSPACE/source-bundle/kernel/upstream/ack"
+          COMMON="$ROOT/common"
+          test -d "$COMMON"
+          test -f "$COMMON/BUILD.bazel"
+          test -x "$ROOT/tools/bazel"
           test -s source-bundle/kernel/source-lock/virtualization-source-lock.env
-          cd source-bundle/kernel/upstream/ack
-          tools/bazel query "${TARGET}" --output=label
-          mkdir -p "${GITHUB_WORKSPACE}/${OUTPUT}"
+          install -m 0644 "source-bundle/$FRAGMENT_SOURCE" "$COMMON/$FRAGMENT_NAME"
+          if ! grep -Fq "$FRAGMENT_NAME" "$COMMON/BUILD.bazel"; then
+            printf '\nexports_files(["%s"])\n' "$FRAGMENT_NAME" >> "$COMMON/BUILD.bazel"
+          fi
 
-      - name: Build with Kleaf
+      - name: Query Kleaf targets and resolve configuration
         shell: bash
         env:
-          TARGET: ${{ inputs.bazel_target }}
+          TARGET: ${{ inputs.bazel_dist_target }}
+          CONFIG_TARGET: ${{ matrix.config_target }}
+          FRAGMENT_LABEL: ${{ matrix.fragment_label }}
           OUTPUT: ${{ matrix.output }}
-          ROLE: ${{ matrix.role }}
         run: |
           set -Eeuo pipefail
           cd source-bundle/kernel/upstream/ack
-          tools/bazel run "${TARGET}" -- --destdir="${GITHUB_WORKSPACE}/${OUTPUT}"
-          test -n "$(find "${GITHUB_WORKSPACE}/${OUTPUT}" -type f -print -quit)"
-          find "${GITHUB_WORKSPACE}/${OUTPUT}" -type f -print0 | sort -z | xargs -0 sha256sum > "${GITHUB_WORKSPACE}/${OUTPUT}/SHA256SUMS"
+          tools/bazel query "$TARGET" --output=label
+          tools/bazel query "$CONFIG_TARGET" --output=label
+          tools/bazel build --defconfig_fragment="$FRAGMENT_LABEL" "$CONFIG_TARGET"
+          mkdir -p "$GITHUB_WORKSPACE/$OUTPUT/config"
+          CONFIG_FILE="$(find -L bazel-out -type f -name .config -print -quit)"
+          test -n "$CONFIG_FILE"
+          cp "$CONFIG_FILE" "$GITHUB_WORKSPACE/$OUTPUT/config/resolved.config"
+          sha256sum "$GITHUB_WORKSPACE/$OUTPUT/config/resolved.config" > "$GITHUB_WORKSPACE/$OUTPUT/config/CONFIG.SHA256"
+
+      - name: Validate role-specific kernel configuration
+        shell: bash
+        env:
+          OUTPUT: ${{ matrix.output }}
+          REQUIRED_SYMBOLS: ${{ matrix.required_symbols }}
+        run: |
+          set -Eeuo pipefail
+          CONFIG="$GITHUB_WORKSPACE/$OUTPUT/config/resolved.config"
+          for symbol in $REQUIRED_SYMBOLS; do
+            if ! grep -Eq "^(${symbol}=y|${symbol}=m)$" "$CONFIG"; then
+              echo "::error::Required config symbol is not enabled: ${symbol}"
+              exit 1
+            fi
+          done
+
+      - name: Build distribution with role-specific fragment
+        shell: bash
+        env:
+          TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.bazel_dist_target || '//common:kernel_aarch64_dist' }}
+          FRAGMENT_LABEL: ${{ matrix.fragment_label }}
+          OUTPUT: ${{ matrix.output }}
+        run: |
+          set -Eeuo pipefail
+          cd source-bundle/kernel/upstream/ack
+          tools/bazel run --defconfig_fragment="$FRAGMENT_LABEL" "$TARGET" -- --destdir="$GITHUB_WORKSPACE/$OUTPUT/dist"
+          test -n "$(find "$GITHUB_WORKSPACE/$OUTPUT/dist" -type f -print -quit)"
+          find "$GITHUB_WORKSPACE/$OUTPUT/dist" -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > "$GITHUB_WORKSPACE/$OUTPUT/dist/SHA256SUMS"
 
       - name: Record build provenance
         if: always()
         shell: bash
         env:
           ROLE: ${{ matrix.role }}
-          TARGET: ${{ inputs.bazel_target }}
+          TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.bazel_dist_target || '//common:kernel_aarch64_dist' }}
+          OUTPUT: ${{ matrix.output }}
+          FRAGMENT: ${{ matrix.fragment_name }}
         run: |
           set -Eeuo pipefail
-          mkdir -p "${{ matrix.output }}"
+          mkdir -p "$GITHUB_WORKSPACE/$OUTPUT"
           {
-            echo "role=${ROLE}"
-            echo "target=${TARGET}"
+            echo "role=$ROLE"
+            echo "target=$TARGET"
+            echo "config_fragment=$FRAGMENT"
             echo "source_run_id=${{ inputs.source_run_id }}"
-            echo "workflow_run_id=${GITHUB_RUN_ID}"
-            echo "commit=${GITHUB_SHA}"
+            echo "workflow_run_id=$GITHUB_RUN_ID"
+            echo "commit=$GITHUB_SHA"
             echo "result=${{ job.status }}"
             echo "built_at_utc=$(date -u +%FT%TZ)"
-          } > "${{ matrix.output }}/build-provenance.env"
-          cp "${{ matrix.config_doc }}" "${{ matrix.output }}/BUILD_CONFIG.md"
+          } > "$GITHUB_WORKSPACE/$OUTPUT/build-provenance.env"
+          cp "${{ matrix.config_doc }}" "$GITHUB_WORKSPACE/$OUTPUT/BUILD_CONFIG.md"
 
-      - name: Upload kernel distribution
+      - name: Upload kernel distribution and config
         if: always()
         uses: actions/upload-artifact@v4
         with:
