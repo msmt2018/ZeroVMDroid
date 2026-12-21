@@ -261,6 +261,51 @@ std::vector<std::uint8_t> make_symbol_relocation_root_aarch64_elf() {
     return image;
 }
 
+std::vector<std::uint8_t> make_versioned_symbol_relocation_root_aarch64_elf() {
+    std::vector<std::uint8_t> image = make_symbol_relocation_root_aarch64_elf();
+    Elf64_Phdr dynamic{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&dynamic, image.data() + dynamic_header_offset, sizeof(dynamic));
+    dynamic.p_filesz = 13U * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    std::memcpy(image.data() + dynamic_header_offset, &dynamic, sizeof(dynamic));
+
+    Elf64_Dyn entries[13]{};
+    std::memcpy(entries, image.data() + 0x200U, 9U * sizeof(Elf64_Dyn));
+    entries[1].d_un.d_val = 21U;
+    entries[9].d_tag = DT_VERSYM;
+    entries[9].d_un.d_ptr = 0x1700U;
+    entries[10].d_tag = DT_VERNEED;
+    entries[10].d_un.d_ptr = 0x1720U;
+    entries[11].d_tag = DT_VERNEEDNUM;
+    entries[11].d_un.d_val = 1U;
+    entries[12].d_tag = DT_NULL;
+    std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
+
+    const Elf64_Half versions[2] = {1U, 2U};
+    std::memcpy(image.data() + 0x1700U, versions, sizeof(versions));
+
+    Elf64_Verneed requirement{};
+    requirement.vn_version = VER_NEED_CURRENT;
+    requirement.vn_cnt = 1U;
+    requirement.vn_file = 5U;
+    requirement.vn_aux = sizeof(Elf64_Verneed);
+    std::memcpy(image.data() + 0x1720U, &requirement, sizeof(requirement));
+
+    Elf64_Vernaux auxiliary{};
+    auxiliary.vna_hash = 0x12345678U;
+    auxiliary.vna_other = 2U;
+    auxiliary.vna_name = 15U;
+    std::memcpy(
+        image.data() + 0x1720U + sizeof(Elf64_Verneed),
+        &auxiliary,
+        sizeof(auxiliary));
+    const char version_name[] = "VER_1";
+    std::memcpy(image.data() + 0x1300U + 15U, version_name, sizeof(version_name));
+    return image;
+}
+
 class MapGuestFileReader final : public GuestFileReader {
 public:
     explicit MapGuestFileReader(
@@ -714,9 +759,9 @@ int main() {
         {"/system/lib64/libdep.so", make_minimal_aarch64_elf()}
     });
     GuestObjectGraphLoader graph_loader;
-    const auto cross_object_root = make_symbol_relocation_root_aarch64_elf();
+    const auto cross_object_root = make_versioned_symbol_relocation_root_aarch64_elf();
     MapGuestFileReader cross_object_reader({
-        {"/system/lib64/libdep.so", make_gnu_hash_aarch64_elf()}
+        {"/system/lib64/libdep.so", make_versioned_gnu_hash_aarch64_elf("VER_1")}
     });
     auto cross_object_graph = graph_loader.load(
         "/system/bin/cross-object-root",
