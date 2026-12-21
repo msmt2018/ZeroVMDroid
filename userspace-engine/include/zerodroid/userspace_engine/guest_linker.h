@@ -1,0 +1,61 @@
+#pragma once
+
+#include "zerodroid/userspace_engine/engine_types.h"
+#include "zerodroid/userspace_engine/guest_elf_loader.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace zerodroid::userspace {
+
+struct GuestElfDependency final {
+    std::string name;
+};
+
+struct GuestElfDynamicInfo final {
+    std::vector<GuestElfDependency> dependencies;
+    std::uint64_t string_table{0U};
+    std::uint64_t string_table_size{0U};
+    std::uint64_t symbol_table{0U};
+    std::uint64_t symbol_entry_size{0U};
+    std::uint64_t sysv_hash{0U};
+    std::uint64_t rela_table{0U};
+    std::uint64_t rela_size{0U};
+    std::uint64_t rela_entry_size{0U};
+    std::uint64_t jump_relocation_table{0U};
+    std::uint64_t jump_relocation_size{0U};
+    std::uint64_t jump_relocation_kind{0U};
+};
+
+struct GuestResolvedSymbol final {
+    std::uintptr_t address{0U};
+    bool weak{false};
+};
+
+using GuestSymbolResolver = std::function<EngineResult<GuestResolvedSymbol>(
+    const std::string&, std::uint8_t, std::uint8_t)>;
+
+struct GuestLinkerOptions final {
+    std::size_t maximum_dynamic_entries{16384U};
+    std::size_t maximum_dependencies{4096U};
+    std::size_t maximum_relocations{1U << 20U};
+};
+
+class GuestLinker final {
+public:
+    explicit GuestLinker(GuestLinkerOptions options = {});
+
+    [[nodiscard]] EngineResult<GuestElfDynamicInfo> inspect(
+        const LoadedGuestElf& image) const;
+
+    [[nodiscard]] EngineError relocate(
+        LoadedGuestElf& image,
+        const GuestSymbolResolver& resolver = {}) const;
+
+private:
+    GuestLinkerOptions options_;
+};
+
+}  // namespace zerodroid::userspace
