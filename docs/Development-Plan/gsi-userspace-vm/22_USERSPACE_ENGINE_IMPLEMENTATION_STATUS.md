@@ -20,6 +20,8 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Instance, FD, syscall and error types | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD API | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_process.h` | Process state, snapshot and transactional exec API | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_process.cpp` | Candidate ELF/stack load, rollback and disabled execution gate | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_linker.h` | Dynamic metadata and symbol resolver contract | SOURCE-WRITTEN |
@@ -59,6 +61,8 @@ It does not yet:
 - construct the complete Android/Bionic initial stack contract, including platform-specific auxv policy;
 - implement the Guest dynamic linker or Bionic runtime;
 - enter the ELF entry point.
+
+The GuestProcess implementation builds a candidate ELF image and initial stack before replacing the committed image. A failed replacement restores the prior process state and keeps the previous image. PT_INTERP is rejected until the interpreter can be loaded. `start()` remains fail-closed and does not enter Guest code.
 
 The ARM64 ABI type and Host architecture gate do not execute Guest instructions.
 No trampoline is enabled. That remains gated on a complete signal/syscall
@@ -113,14 +117,15 @@ tested.
    GNU hash support, Android linker namespaces, symbol versions, RELRO and Bionic
    compatibility. The current first pass only parses metadata and applies supported
    AArch64 RELA entries in the current object.
-6. Build a guarded ARM64 trampoline only after syscall/signal mediation is
+6. Harden and complete the dynamic linker (overflow-safe address arithmetic, REL/RELR rejection, GNU hash and symbol-table bounds), then load PT_INTERP and dependency graphs.
+7. Build a guarded ARM64 trampoline only after syscall/signal mediation is
    implemented; never jump into Guest code before that gate.
-7. Implement process/thread/TLS/futex/signal semantics and the syscall ABI table.
-8. Implement seccomp/SIGSYS capture with an audited per-syscall policy.
-9. Implement Binder as an independent protocol/runtime subsystem.
-10. Implement Android init, properties, APEX, virtual HAL and Guest boot.
-11. Implement graphics buffer/fence transport and Activity presentation.
-12. Qualify each Android GSI version independently.
+8. Implement process/thread/TLS/futex/signal semantics and the syscall ABI table.
+9. Implement seccomp/SIGSYS capture with an audited per-syscall policy.
+10. Implement Binder as an independent protocol/runtime subsystem.
+11. Implement Android init, properties, APEX, virtual HAL and Guest boot.
+12. Implement graphics buffer/fence transport and Activity presentation.
+13. Qualify each Android GSI version independently.
 
 ## Verification record
 
@@ -129,7 +134,8 @@ tested.
 | GitHub source writes | Committed to main |
 | GitHub Actions run 16 | SUCCESS; Linux CI completed |
 | GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
-| Guest linker source changes | SOURCE-WRITTEN; new CI run required |
+| Guest linker source changes | SOURCE-WRITTEN; initial CI runs exposed malformed ELF-loader metadata declarations and missing CMake integration; repaired in subsequent commits; latest CI pending |
+| Guest process lifecycle | SOURCE-WRITTEN; transactional image replacement and fail-closed execution gate; latest CI pending |
 | Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
 | Android NDK build | Not performed |
