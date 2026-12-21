@@ -1,51 +1,89 @@
 # AEmulator Source Research
 
-## Research status
+## Audit scope and evidence
 
-Repository evidence confirms that ZeroVMDroid contains both `third_party/upstream/AEmulator-main/` and `third_party/upstream/AEmulator-Plus-main/`. The latter alone has at least 5,810 tree entries in the repository tree snapshot. The recursive tree API response is truncated; therefore no claim of complete file-by-file review is made in this initial baseline.
+This document records repository-tree and source-file evidence from the imported snapshots under `third_party/upstream`. Tree enumeration used Git object tree SHAs and recursive subtree requests, rather than a single truncated repository-wide recursive request. The snapshot audit is complete at the path-list level for the two named AEmulator trees; source semantics review remains in progress.
 
-## Research targets
+| Snapshot | Upstream repository | Imported revision | Tree SHA | Files | Directories | Recursive tree |
+|---|---|---|---|---:|---:|---|
+| AEmulator-main | https://github.com/uxazu/AEmulator | `3b97ed585e484395c455aca7338d7ddcbf955d9f` | `3e982701d71215414377ca6c1152e75853895151` | 2,039 blobs | 169 | not truncated |
+| AEmulator-Plus-main | https://github.com/somerandomusernam2/AEmulator-Plus | `98576099b268ccd6fc6c4cce848b77b8e6c71da6` | `1cc4f7d3b49677b4db4dbe0c5424e264656111b3` | 5,353 blobs | 457 | not truncated |
 
-The source audit must distinguish the original AEmulator repository from AEmulator-Plus. Record exact upstream URL, commit/revision, local mirror provenance, license and modifications for each.
+The imported snapshot manifests are in the ZeroVMDroid Git tree. Both UPSTREAM.md files state full clone import with recursive submodule checkout and Git LFS materialization, and preservation of upstream LICENSE/COPYING/NOTICE files. The exact upstream revisions above come from those manifests. Do not treat the fork as a clean-room implementation or assume all files are authored by the upstream project.
 
-Priority subsystems:
+## Confirmed build layout
 
-1. Native ARM64 execution entry, register/context setup and Guest ELF loading.
-2. Guest dynamic linker/Bionic compatibility and auxiliary vector/thread pointer behavior.
-3. Syscall capture mechanism, seccomp filter, SIGSYS handler and syscall return path.
-4. Process/thread creation, clone semantics, signal delivery, futex and memory mapping.
-5. Binder client, Binder daemon, UAPI structures, transaction buffers, object translation, FD passing and death notification.
-6. GSI analyzer/importer and filesystem readers.
-7. Android init parser/planner and actual boot orchestration.
-8. Guest GL implementation, protocol, transport, host decoder and buffer synchronization.
-9. Gralloc and Android-version-specific adaptation.
-10. Java/Kotlin-to-native call paths, lifecycle, error propagation and resource ownership.
+Both snapshots contain root `settings.gradle.kts`, root `build.gradle.kts`, Gradle wrapper and `app/build.gradle.kts`. Therefore the earlier provisional statement that no root Gradle entry was visible must not be interpreted as applying to the embedded AEmulator snapshots. The outer ZeroVMDroid root and each embedded upstream root are separate scopes. AEmulator-Plus additionally contains native Android.bp and extensive native C/C++ sources.
 
-## Evidence format
+## File inventory summary
 
-For every reviewed source file record:
-- Repository-relative path and upstream revision.
-- File role and exported symbols.
-- Callers/callees and runtime call chain.
-- Data structures and ABI assumptions.
-- Threading and ownership model.
-- Host kernel/API assumptions.
-- Android-version assumptions.
-- Error handling and failure modes.
-- Tests and observed test coverage.
-- License and reuse constraints.
-- ZeroDroid reuse/adapt/reimplement decision with rationale.
+AEmulator-main recursive tree: 2,039 blobs; notable extension counts include 1,186 `.so`, 148 `.rc`, 97 `.c`, 60 `.kt`, 28 `.java`, 24 `.h`, 20 assembly `.s`, and 196 `.xml`. The high shared-object count indicates bundled engine/runtime payloads are a substantial part of this snapshot; it is not evidence that these binaries are source-built or suitable for ZeroDroid reuse.
 
-## Required outputs
+AEmulator-Plus-main recursive tree: 5,353 blobs; 4,048 paths are under `app/`, 1,106 under `native/`, 93 under `tools/`, 48 under `docs/`, 19 under `rom/`, and 14 under `tests/`. It contains a large set of native sources, Android assets, Guest version-specific runtime files and SELinux/Binder/graphics components.
 
-- Complete source tree manifest.
-- Native execution call graph.
-- Syscall capture sequence diagram.
-- Binder transaction sequence diagram.
-- Importer and init planning call graph.
-- GL bridge frame path and synchronization map.
-- File-by-file review ledger with reviewed/unreviewed status.
+## First-pass source map: native execution
 
-## Current conclusion
+The most relevant native execution files observed in AEmulator-main include:
+- `native/guest64/21/run64.c` through `native/guest64/37/run64.c` — release-specific ARM64 native runner variants.
+- `native/guest64/37/bclient.c`, `binderd.c`, `bproto.h` — Binder front end, daemon and private wire protocol.
+- `native/guestshim/aemushim.c`, `ashmem.c`, `crash.c` — guest compatibility and shims.
+- `native/hostjni/dhdrun.c`, `hostjni.c`, `slot.c` — Android/JNI host integration.
+- `native/glbridge/guest.c`, `host.c`, `common.h` — GLES command bridge.
+- `native/glbuf/glbuf.c`, `native/glroute/route.c`, `native/glsplit/split.c` — graphics buffer and dispatch support.
 
-The presence of an upstream source mirror is verified. Its implementation behavior is not inferred from directory names or README claims. Detailed conclusions remain pending direct source inspection. GPL-3.0 and all transitive dependency obligations must be reviewed before copying or linking code into ZeroDroid.
+AEmulator-Plus retains the runner/Binder/GL bridge paths and adds substantial native subsystems, including:
+- `native/guest64/37/run64.c`, `bclient.c`, `binderd.c`.
+- `native/aemu_selinux/src/aemuseld.c` and the aemusel policy/filesystem/server/client implementation.
+- `native/selinux64_state.h` (included by runner) and related SELinux bridge code.
+- `native/glbridge/guest.c`, `host.c`.
+- Additional native archive, allocation, HAL and compatibility code.
+
+These are path-level findings plus focused source reads, not a complete line-by-line audit of every native file.
+
+## Focused source findings
+
+### ARM64 runner
+
+The Plus runner identifies itself as executing firmware ARM64 programs natively on an ARM64 phone. It keeps the Guest linker and Bionic and uses a seccomp filter with SIGSYS handling to redirect selected Guest-world calls (including paths, IDs, ashmem and exec) into the image root. Runner code uses raw syscall wrappers and defines syscall numbers locally. It includes a large amount of compatibility behavior for filesystem paths, UID/GID views, ashmem/memfd, ION-like allocations, process state and Guest kernel interfaces.
+
+This is not a full Guest Linux kernel and not CPU instruction emulation. It is a host process running native ARM64 Guest binaries with an interception/translation compatibility layer. It does not create independent kernel scheduling, namespaces, cgroups, credentials or hardware devices. The Guest and host share the host kernel, so every pass-through syscall is a host-kernel operation under the app's actual sandbox and SELinux restrictions.
+
+The path mapper performs lexical normalization and image-root translation. Its own comments and code show special handling for `/proc`, `/sys`, selected host device nodes and optional shared storage. This approach requires a security audit for symlink traversal, directory-FD relative operations, race conditions, mount semantics and path escape; lexical normalization alone is not a complete filesystem confinement proof.
+
+### Binder implementation
+
+The runner's Binder front end is included in `run64.c` and `bclient.c`; Guest processes communicate with a userspace `binderd64` over per-thread Unix `SOCK_SEQPACKET` connections. The daemon maintains process/thread records, Binder nodes, references, transaction stacks, transaction buffers, looper bookkeeping, death notifications and freeze notifications. The client translates Guest `/dev/binder` ioctl-style operations into the private protocol.
+
+This is a meaningful userspace Binder compatibility implementation, not merely a generic RPC wrapper. However, the custom protocol is private and the implementation must be audited for transaction object relocation, offsets, FD passing, buffer lifetime, reference races, protocol validation, maximum sizes, malformed messages and compatibility across Binder ABI versions. Binder/hwbinder/vndbinder socket separation and service manager behavior require separate review.
+
+### Graphics bridge
+
+The Guest GL driver encodes GLES commands into a per-drawing-thread Unix socket stream. The Host side creates real EGL/GLES contexts and replays the stream on the phone GPU. Guest contexts are selectively bridged; SwiftShader remains in use for other contexts including compositor/window-toolkit paths according to the driver policy. Host-side source describes guest windows as framebuffer objects and reads/copies completed frames into presentation buffers.
+
+This is evidence of a concrete GLES command bridge, not evidence of direct Guest gralloc buffer import or a universal zero-copy path. The current bridge must be checked for protocol versioning, resource IDs, context/share-group isolation, buffer transfer, frame copy/readback cost, fences, surface lifecycle, host GPU capability negotiation and concurrent Guest sessions. The source's global host window state also requires scrutiny before assuming multiple independent Activity sessions.
+
+### SELinux in AEmulator-Plus
+
+The Plus tree includes a dedicated `aemuseld` daemon and aemusel library interfaces. The daemon can load binary policy or compile CIL, expose a Guest-visible selinuxfs-like tree and track policy generation. This is a Guest userspace SELinux compatibility service. It does not replace Android host SELinux and does not grant the Guest process host capabilities or permission to bypass the app sandbox.
+
+## Important limits and risks
+
+1. **seccomp/SIGSYS availability:** The implementation depends on host-kernel seccomp support and the process being permitted to install the relevant filter. Android kernel configuration, SELinux policy, app target SDK and seccomp restrictions must be tested on real devices. Do not assume every syscall can be trapped or every notification action is available.
+2. **Thread/process semantics:** A single host process model and host kernel threads do not automatically reproduce every Guest PID/TID, fork/clone, signal, robust futex, wait, ptrace, namespace or process-death behavior.
+3. **Credential virtualization:** Guest UID/GID values are synthesized; they are not host root or host credentials. Host DAC/SELinux checks remain in force.
+4. **Filesystem confinement:** Path rewriting is not sufficient by itself. Symlinks, openat dirfds, procfs magic links, mount operations and race-free containment need a formal threat model and tests.
+5. **Binder protocol:** Custom Binder emulation is a major implementation, security and compatibility surface. It must not be described as complete without versioned differential tests.
+6. **Graphics:** GLES command replay can be costly and may include readback/copy paths. It is not equivalent to a fully virtualized Android Composer/Gralloc stack.
+7. **Guest release matrix:** Versioned runner directories are evidence of adaptation work, not proof of booting official GSI releases or complete Android 8–18 compatibility.
+8. **Licensing:** Review upstream LICENSE, NOTICE and per-directory provenance before copying, modifying or linking code. The fork's files may carry different origins and obligations.
+
+## Next source review queue
+
+1. Read the full syscall filter construction and SIGSYS dispatch in both runner variants.
+2. Trace mmap, clone/thread setup, TLS, signals, futex, execve and ELF entry into Guest Bionic.
+3. Trace all Binder ioctl mappings and transaction FD/object relocation.
+4. Inspect the Host JNI lifecycle and process launch path.
+5. Inspect complete GL protocol operations, buffer/surface path and lifecycle.
+6. Compare AEmulator-main versus Plus changes using blob SHA and content diffs.
+7. Audit tests, build flags, ABI targets, NDK requirements and native dependencies.
+8. Run static analysis and build/test only in a controlled environment; no build execution is claimed in this audit.
