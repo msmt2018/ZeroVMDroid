@@ -522,6 +522,28 @@ int main() {
     assert(cyclic_graph.value.objects[1].dependencies.size() == 1U);
     assert(cyclic_graph.value.objects[1].dependencies[0] == 1U);
 
+    GuestProcess graph_process(GuestProcessConfig{81U, {}, {}});
+    const auto graph_process_exec = graph_process.exec(
+        dependency_root,
+        address_space,
+        {"/system/bin/graph-test"},
+        {},
+        {},
+        &graph_reader);
+    assert(graph_process_exec.ok());
+    assert(graph_process.snapshot().state == GuestProcessState::Ready);
+
+    const GuestProcessSnapshot graph_process_before_failure = graph_process.snapshot();
+    assert(!graph_process.exec(
+        dependency_root,
+        address_space,
+        {"/system/bin/graph-test"},
+        {},
+        {},
+        &missing_dependency_reader).ok());
+    assert(graph_process.snapshot().state == GuestProcessState::Ready);
+    assert(graph_process.snapshot().entry_point == graph_process_before_failure.entry_point);
+
     GuestObjectGraphOptions constrained_graph_options{};
     constrained_graph_options.maximum_objects = 1U;
     GuestObjectGraphLoader constrained_graph_loader(constrained_graph_options);
