@@ -564,6 +564,17 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
         }
     }
 
+    std::uint64_t version_string_address = 0U;
+    if ((has_verdef || has_verneed) &&
+        (info.string_table == 0U ||
+         info.string_table_size == 0U ||
+         !runtime_address(image, info.string_table, version_string_address) ||
+         !readable_range(image, version_string_address, info.string_table_size))) {
+        return EngineResult<GuestElfDynamicInfo>::failure(
+            EngineErrorCode::InvalidArgument,
+            "ELF version metadata requires a valid readable DT_STRTAB");
+    }
+
     if (has_verdef != has_verdefnum || has_verneed != has_verneednum) {
         return EngineResult<GuestElfDynamicInfo>::failure(
             EngineErrorCode::InvalidArgument,
@@ -647,7 +658,7 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                 }
                 auto version_name = read_string(
                     image,
-                    string_address,
+                    version_string_address,
                     info.string_table_size,
                     auxiliary.vda_name);
                 if (!version_name.ok() || version_name.value.empty()) {
@@ -713,7 +724,7 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
             }
             auto dependency_name = read_string(
                 image,
-                string_address,
+                version_string_address,
                 info.string_table_size,
                 requirement.vn_file);
             if (!dependency_name.ok() || dependency_name.value.empty()) {
@@ -741,7 +752,7 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                     static_cast<std::uint16_t>(auxiliary.vna_other & 0x7fffU);
                 auto version_name = read_string(
                     image,
-                    string_address,
+                    version_string_address,
                     info.string_table_size,
                     auxiliary.vna_name);
                 if (version_index <= 1U ||
