@@ -656,24 +656,47 @@ EngineError GuestLinker::relocate(
                     return name.error;
                 }
 
-                auto resolved = resolver(
-                    name.value,
-                    ELF64_ST_BIND(symbol.st_info),
-                    ELF64_ST_TYPE(symbol.st_info));
-                if (!resolved.ok()) {
-                    if (ELF64_ST_BIND(symbol.st_info) != STB_WEAK) {
-                        return resolved.error;
-                    }
-                    if (!add_signed(0U, relocation.r_addend, value)) {
+                const std::uint8_t symbol_binding = ELF64_ST_BIND(symbol.st_info);
+                const std::uint8_t symbol_visibility =
+                    ELF64_ST_VISIBILITY(symbol.st_other);
+                const bool bind_to_self =
+                    symbol.st_shndx != SHN_UNDEF &&
+                    (symbol_binding == STB_LOCAL ||
+                     symbol_visibility == STV_HIDDEN ||
+                     symbol_visibility == STV_INTERNAL ||
+                     symbol_visibility == STV_PROTECTED);
+                if (bind_to_self) {
+                    std::uint64_t symbol_value = symbol.st_value;
+                    if (symbol.st_shndx != SHN_ABS &&
+                        add_overflow(
+                            static_cast<std::uint64_t>(image.load_bias),
+                            symbol.st_value,
+                            symbol_value)) {
                         return {EngineErrorCode::InvalidArgument,
-                                "weak symbol relocation addend is invalid"};
+                                "local symbol address overflows"};
                     }
-                } else if (!add_signed(
-                               static_cast<std::uint64_t>(resolved.value.address),
-                               relocation.r_addend,
-                               value)) {
-                    return {EngineErrorCode::InvalidArgument,
-                            "resolved symbol relocation result overflows"};
+                    if (!add_signed(symbol_value, relocation.r_addend, value)) {
+                        return {EngineErrorCode::InvalidArgument,
+                                "local symbol relocation result overflows"};
+                    }
+                } else {
+                    auto resolved = resolver(
+                        name.value, symbol_binding, ELF64_ST_TYPE(symbol.st_info));
+                    if (!resolved.ok()) {
+                        if (symbol_binding != STB_WEAK) {
+                            return resolved.error;
+                        }
+                        if (!add_signed(0U, relocation.r_addend, value)) {
+                            return {EngineErrorCode::InvalidArgument,
+                                    "weak symbol relocation addend is invalid"};
+                        }
+                    } else if (!add_signed(
+                                   static_cast<std::uint64_t>(resolved.value.address),
+                                   relocation.r_addend,
+                                   value)) {
+                        return {EngineErrorCode::InvalidArgument,
+                                "resolved symbol relocation result overflows"};
+                    }
                 }
             } else {
                 return {EngineErrorCode::InvalidArgument,
