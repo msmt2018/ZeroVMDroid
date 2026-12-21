@@ -1,36 +1,35 @@
 # ZeroDroid — Primary Objective
 
-## Status
-
-Document baseline: 2026-12-21. This is the authoritative product objective for the GSI userspace VM workstream. Requirements are targets, not claims of implemented or validated functionality.
+> Authoritative product objective, updated 2026-12-21. Requirements are targets, not implemented or validated claims.
 
 ## Product definition
 
-ZeroDroid is an Android-hosted, ARM64 userspace virtual machine project intended to run official Google/AOSP Android Generic System Images (GSI) without requiring host root or a hardware virtualization backend.
-
-The target is a complete Guest Android userspace boot and interactive system experience: Guest init, core services, Binder IPC, Zygote, SystemServer, SurfaceFlinger, Launcher, application installation/execution, display, input, storage, networking and audio, subject to per-version qualification.
+ZeroDroid is an Android-hosted ARM64 userspace execution environment intended to run official Google/AOSP Android GSI userspace on ARM64 Android devices. Guest ARM64 userspace instructions execute natively where compatible; selected syscalls and Android kernel-facing interfaces are mediated by a compatibility runtime. This primary track shares the Host Linux kernel and does not boot an independent Guest Linux kernel.
 
 ## Fixed target
 
-- Host: Android application on ARM64 Android devices.
-- Guest ABI: arm64-v8a.
-- Android targets: 8.0, 8.1, 9, 10, 11, 12, 12L, 13, 14, 15, 16, 17 and 18.
-- Firmware: official AOSP and official Google GMS GSI artifacts only.
-- Primary backend: native ARM64 guest execution with syscall capture and compatibility runtime.
-- Binder: userspace Binder-compatible service.
-- Graphics: Guest-to-Host graphics bridge.
-- Host requirements: no root, KVM, AVF, Gunyah or GZVM prerequisite for the userspace backend.
-
-Android version inclusion means a research and qualification target. It does not mean that an official artifact exists for every listed release or that compatibility has already been demonstrated.
-
-## Completion definition
-
-A release may claim support for a specific GSI only when its exact artifact identity and checksum are recorded and the relevant acceptance suite passes. The highest-level acceptance requires successful framework boot, visible Launcher, working input, persistent guest data and stable application execution.
+- Host: ARM64 Android application.
+- Guest userspace ABI: arm64-v8a.
+- Images: official AOSP GSI and official Google GMS GSI.
+- Version research target: Android 8.0, 8.1 and 9–18. Availability and qualification are tracked per exact artifact; this is not a claim that every version has a current official image.
+- Android 8/8.1: separate legacy profile; do not assume the post-Treble boot contract.
+- Runtime: native ARM64 userspace engine, syscall compatibility, userspace Binder-compatible service, Android compatibility services and Guest-to-Host graphics bridge.
+- Host root, KVM, AVF, Gunyah and GZVM are not prerequisites for this userspace track.
 
 ## Non-claims
 
-The userspace backend is not a hardware VM and does not provide pKVM-grade isolation. Native ARM64 execution does not create an independent Linux kernel. Host UID, SELinux, app sandbox and kernel restrictions remain authoritative. Background execution and multi-instance capacity are device-dependent and must be measured.
+This is not a hardware VM and does not provide an independent Guest kernel, Guest EL1/EL2, independent kernel scheduler or Hypervisor-grade isolation. Guest UID 0 is virtual identity, never Host root. Host SELinux, app sandbox, kernel policy, process limits and background restrictions remain authoritative.
 
-## Authority
+A separate Guest Kernel/Hypervisor research track may investigate AVF/KVM/Gunyah/GZVM. It must keep separate execution, Binder, artifact, security and acceptance contracts and must not be silently presented as the userspace engine.
 
-Detailed scope: [01_SCOPE_AND_NON_GOALS.md](01_SCOPE_AND_NON_GOALS.md). Architecture: [02_SYSTEM_ARCHITECTURE.md](02_SYSTEM_ARCHITECTURE.md). Execution sequence: [56_IMPLEMENTATION_ROADMAP.md](56_IMPLEMENTATION_ROADMAP.md).
+## Completion definition
+
+A GSI version is supported only after the exact official artifact identity and SHA-256 are recorded and the relevant import, runtime, framework, display, input, persistence and isolation acceptance suite passes. An ELF launch or image parser pass is not a complete Android boot claim.
+
+## Document authority
+
+- Scope: [01_SCOPE_AND_NON_GOALS.md](01_SCOPE_AND_NON_GOALS.md)
+- Architecture: [02_SYSTEM_ARCHITECTURE.md](02_SYSTEM_ARCHITECTURE.md)
+- Dependencies: [03_MODULE_DEPENDENCY_GRAPH.md](03_MODULE_DEPENDENCY_GRAPH.md)
+- Source map: [04_SOURCE_FILE_MAP.md](04_SOURCE_FILE_MAP.md) and [21_SOURCE_FILE_MAP_DETAILED.md](21_SOURCE_FILE_MAP_DETAILED.md)
+- Integrated roadmap: [20_MASTER_DESIGN_AND_IMPLEMENTATION_PLAN.md](20_MASTER_DESIGN_AND_IMPLEMENTATION_PLAN.md)
