@@ -62,7 +62,7 @@ struct GuestResolvedSymbol final {
 };
 
 using GuestSymbolResolver = std::function<EngineResult<GuestResolvedSymbol>(
-    const std::string&, std::uint8_t, std::uint8_t)>;
+    const std::string&, std::uint8_t, std::uint8_t, const std::string&)>;
 
 struct GuestLinkerOptions final {
     std::size_t maximum_dynamic_entries{16384U};
@@ -86,7 +86,8 @@ public:
         const std::vector<GuestLoadedObject>& scope,
         const std::string& name,
         std::uint8_t requested_binding,
-        std::uint8_t requested_type) const;
+        std::uint8_t requested_type,
+        const std::string& requested_version = {}) const;
 
 private:
     GuestLinkerOptions options_;
