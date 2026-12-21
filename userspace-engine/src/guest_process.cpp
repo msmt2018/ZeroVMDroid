@@ -154,16 +154,13 @@ EngineError GuestProcess::exec(
         if (!graph.ok()) {
             return fail_exec(previous_state, graph.error);
         }
-        for (GuestLoadedObject& object : graph.value.objects) {
-            if (!object.image.interpreter.empty()) {
+        for (std::size_t index = 0U; index < graph.value.objects.size(); ++index) {
+            if (index != graph.value.root_index &&
+                !graph.value.objects[index].image.interpreter.empty()) {
                 return fail_exec(
                     previous_state,
                     {EngineErrorCode::InvalidArgument,
-                     "PT_INTERP in a dependency object is rejected"});
-            }
-            const EngineError relocation = linker_.relocate(object.image, resolver);
-            if (!relocation.ok()) {
-                return fail_exec(previous_state, relocation);
+                     "PT_INTERP in an interpreter dependency object is rejected"});
             }
         }
         const LoadedGuestElf& root =
@@ -222,7 +219,41 @@ EngineError GuestProcess::exec(
                 {EngineErrorCode::InvalidState,
                  "executable PT_INTERP was not loaded into the candidate image"});
         }
-        const EngineError relocation = linker_.relocate(object.image, resolver);
+    }
+
+    const GuestSymbolResolver graph_resolver =
+        [this, &executable_graph, &interpreter_graph, &resolver](
+            const std::string& symbol_name,
+            std::uint8_t binding,
+            std::uint8_t type) -> EngineResult<GuestResolvedSymbol> {
+            auto resolved = linker_.resolve_symbol(
+                executable_graph.value.objects, symbol_name, binding, type);
+            if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
+                return resolved;
+            }
+            if (interpreter_graph.has_value()) {
+                resolved = linker_.resolve_symbol(
+                    interpreter_graph->objects, symbol_name, binding, type);
+                if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
+                    return resolved;
+                }
+            }
+            if (resolver) {
+                return resolver(symbol_name, binding, type);
+            }
+            return resolved;
+        };
+
+    if (interpreter_graph.has_value()) {
+        for (GuestLoadedObject& object : interpreter_graph->objects) {
+            const EngineError relocation = linker_.relocate(object.image, graph_resolver);
+            if (!relocation.ok()) {
+                return fail_exec(previous_state, relocation);
+            }
+        }
+    }
+    for (GuestLoadedObject& object : executable_graph.value.objects) {
+        const EngineError relocation = linker_.relocate(object.image, graph_resolver);
         if (!relocation.ok()) {
             return fail_exec(previous_state, relocation);
         }
