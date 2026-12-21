@@ -1114,7 +1114,8 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
     }
     const auto elf_hash = [](const std::string& value) {
         std::uint32_t hash = 0U;
-        for (const unsigned char character : value) {
+        for (const char raw_character : value) {
+            const auto character = static_cast<unsigned char>(raw_character);
             hash = (hash << 4U) + character;
             const std::uint32_t high = hash & 0xF0000000U;
             if (high != 0U) {
@@ -1126,7 +1127,8 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
     };
     const auto gnu_hash = [](const std::string& value) {
         std::uint32_t hash = 5381U;
-        for (const unsigned char character : value) {
+        for (const char raw_character : value) {
+            const auto character = static_cast<unsigned char>(raw_character);
             hash = hash * 33U + character;
         }
         return hash;
