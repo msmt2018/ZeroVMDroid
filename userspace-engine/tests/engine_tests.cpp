@@ -3,6 +3,7 @@
 #include "zerodroid/userspace_engine/guest_fd_table.h"
 #include "zerodroid/userspace_engine/guest_initial_stack.h"
 #include "zerodroid/userspace_engine/guest_linker.h"
+#include "zerodroid/userspace_engine/guest_object_graph.h"
 #include "zerodroid/userspace_engine/guest_memory.h"
 #include "zerodroid/userspace_engine/guest_process.h"
 #include "zerodroid/userspace_engine/runtime_instance.h"
@@ -13,6 +14,7 @@
 #include <cstring>
 #include <elf.h>
 #include <limits>
+#include <map>
 #include <string>
 #include <utility>
 #include <unistd.h>
@@ -85,6 +87,56 @@ std::vector<std::uint8_t> make_interpreted_aarch64_elf(
                 interpreter_path.size() + 1U);
     return image;
 }
+
+std::vector<std::uint8_t> make_dependency_aarch64_elf(
+    const std::string& dependency_name) {
+    std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
+    Elf64_Phdr dynamic{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&dynamic, image.data() + dynamic_header_offset, sizeof(dynamic));
+    dynamic.p_filesz = 4U * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    std::memcpy(image.data() + dynamic_header_offset, &dynamic, sizeof(dynamic));
+
+    Elf64_Dyn entries[4]{};
+    entries[0].d_tag = DT_STRTAB;
+    entries[0].d_un.d_ptr = 0x1300U;
+    entries[1].d_tag = DT_STRSZ;
+    entries[1].d_un.d_val = dependency_name.size() + 1U;
+    entries[2].d_tag = DT_NEEDED;
+    entries[2].d_un.d_val = 0U;
+    entries[3].d_tag = DT_NULL;
+    std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
+    std::memcpy(image.data() + 0x1300U, dependency_name.c_str(),
+                dependency_name.size() + 1U);
+    return image;
+}
+
+class MapGuestFileReader final : public GuestFileReader {
+public:
+    explicit MapGuestFileReader(
+        std::map<std::string, std::vector<std::uint8_t>> files)
+        : files_(std::move(files)) {}
+
+    EngineResult<std::vector<std::uint8_t>> read_file(
+        const std::string& absolute_guest_path,
+        std::size_t maximum_bytes) const override {
+        const auto found = files_.find(absolute_guest_path);
+        if (found == files_.end()) {
+            return EngineResult<std::vector<std::uint8_t>>::failure(
+                EngineErrorCode::InvalidState, "Guest file does not exist");
+        }
+        if (found->second.size() > maximum_bytes) {
+            return EngineResult<std::vector<std::uint8_t>>::failure(
+                EngineErrorCode::ResourceExhausted, "Guest file exceeds requested limit");
+        }
+        return EngineResult<std::vector<std::uint8_t>>::success(found->second);
+    }
+
+private:
+    std::map<std::string, std::vector<std::uint8_t>> files_;
+};
 
 class StaticGuestFileReader final : public GuestFileReader {
 public:
@@ -392,6 +444,30 @@ int main() {
         overflowing_dynamic_image, address_space);
     assert(loaded_overflowing_dynamic.ok());
     assert(!linker.inspect(loaded_overflowing_dynamic.value).ok());
+
+    const auto dependency_root = make_dependency_aarch64_elf("libdep.so");
+    MapGuestFileReader graph_reader({
+        {"/system/lib64/libdep.so", make_minimal_aarch64_elf()}
+    });
+    GuestObjectGraphLoader graph_loader;
+    const auto object_graph = graph_loader.load(
+        "/system/bin/graph-test", dependency_root, address_space, graph_reader);
+    assert(object_graph.ok());
+    assert(object_graph.value.objects.size() == 2U);
+    assert(object_graph.value.root_index == 0U);
+    assert(object_graph.value.objects[0].dependencies.size() == 1U);
+    assert(object_graph.value.objects[1].path == "/system/lib64/libdep.so");
+
+    GuestObjectGraphOptions constrained_graph_options{};
+    constrained_graph_options.maximum_objects = 1U;
+    GuestObjectGraphLoader constrained_graph_loader(constrained_graph_options);
+    assert(!constrained_graph_loader.load(
+        "/system/bin/graph-test", dependency_root, address_space, graph_reader).ok());
+
+    MapGuestFileReader missing_dependency_reader({});
+    assert(!graph_loader.load(
+        "/system/bin/graph-test", dependency_root,
+        address_space, missing_dependency_reader).ok());
 
     GuestInitialStackBuilder stack_builder;
     const auto initial_stack = stack_builder.build(
