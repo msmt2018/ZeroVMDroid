@@ -5,6 +5,7 @@
 #include "zerodroid/userspace_engine/guest_linker.h"
 
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
