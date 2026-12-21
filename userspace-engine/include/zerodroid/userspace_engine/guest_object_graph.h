@@ -11,15 +11,24 @@
 
 namespace zerodroid::userspace {
 
+struct GuestLinkerNamespaceConfig final {
+    std::string name;
+    std::vector<std::string> search_paths;
+    std::vector<std::string> linked_namespaces;
+};
+
 struct GuestLoadedObject final {
     std::string path;
+    std::string namespace_name;
     LoadedGuestElf image;
     GuestElfDynamicInfo dynamic_info;
     std::vector<std::size_t> dependencies;
+    std::vector<std::size_t> visible_object_indices;
 };
 
 struct GuestObjectGraph final {
     std::vector<GuestLoadedObject> objects;
+    std::vector<GuestLinkerNamespaceConfig> namespaces;
     std::size_t root_index{0U};
     std::size_t total_file_bytes{0U};
 };
@@ -29,6 +38,9 @@ struct GuestObjectGraphOptions final {
     std::size_t maximum_dependency_depth{32U};
     std::size_t maximum_object_bytes{256U * 1024U * 1024U};
     std::size_t maximum_total_file_bytes{1024U * 1024U * 1024U};
+    std::string default_namespace{"default"};
+    std::vector<GuestLinkerNamespaceConfig> namespaces;
+    // Used only when namespaces is empty, preserving the original single-namespace API.
     std::vector<std::string> library_search_paths{
         "/system/lib64",
         "/system_ext/lib64",
