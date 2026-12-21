@@ -265,6 +265,9 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
             case DT_SYMTAB: info.symbol_table = entry.d_un.d_ptr; break;
             case DT_SYMENT: info.symbol_entry_size = entry.d_un.d_val; break;
             case DT_HASH: info.sysv_hash = entry.d_un.d_ptr; break;
+#ifdef DT_GNU_HASH
+            case DT_GNU_HASH: info.gnu_hash = entry.d_un.d_ptr; break;
+#endif
             case DT_RELA: info.rela_table = entry.d_un.d_ptr; break;
             case DT_RELASZ: info.rela_size = entry.d_un.d_val; break;
             case DT_RELAENT: info.rela_entry_size = entry.d_un.d_val; break;
@@ -329,6 +332,176 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
         }
     }
 
+    if (info.sysv_hash != 0U) {
+        std::uint64_t hash_address = 0U;
+        std::uint32_t hash_header[2] = {0U, 0U};
+        if (!runtime_address(image, info.sysv_hash, hash_address)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "DT_HASH address overflows");
+        }
+        const EngineError hash_read = read_guest(
+            image, hash_address, hash_header, sizeof(hash_header));
+        if (!hash_read.ok()) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                hash_read.code, hash_read.message);
+        }
+        std::uint64_t words = 0U;
+        std::uint64_t bytes = 0U;
+        if (hash_header[0] == 0U || hash_header[1] == 0U ||
+            add_overflow(hash_header[0], hash_header[1], words) ||
+            multiply_overflow(words, sizeof(std::uint32_t), bytes) ||
+            add_overflow(bytes, sizeof(hash_header), bytes) ||
+            !readable_range(image, hash_address, bytes)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "DT_HASH table is invalid or out of bounds");
+        }
+        info.symbol_count = hash_header[1];
+    }
+
+#ifdef DT_GNU_HASH
+    if (info.gnu_hash != 0U) {
+        std::uint64_t hash_address = 0U;
+        if (!runtime_address(image, info.gnu_hash, hash_address)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "DT_GNU_HASH address overflows");
+        }
+        std::uint32_t header[4] = {0U, 0U, 0U, 0U};
+        EngineError hash_read = read_guest(image, hash_address, header, sizeof(header));
+        if (!hash_read.ok()) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                hash_read.code, hash_read.message);
+        }
+        const std::uint32_t bucket_count = header[0];
+        const std::uint32_t symbol_offset = header[1];
+        const std::uint32_t bloom_count = header[2];
+        if (bucket_count == 0U || bloom_count == 0U ||
+            bloom_count > options_.maximum_symbols) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "DT_GNU_HASH header is invalid");
+        }
+        std::uint64_t bloom_bytes = 0U;
+        std::uint64_t bucket_bytes = 0U;
+        std::uint64_t buckets_address = 0U;
+        std::uint64_t chains_address = 0U;
+        if (multiply_overflow(bloom_count, sizeof(Elf64_Xword), bloom_bytes) ||
+            multiply_overflow(bucket_count, sizeof(std::uint32_t), bucket_bytes) ||
+            add_overflow(hash_address, sizeof(header), buckets_address) ||
+            add_overflow(buckets_address, bloom_bytes, buckets_address) ||
+            add_overflow(buckets_address, bucket_bytes, chains_address) ||
+            !readable_range(image, hash_address,
+                sizeof(header) + bloom_bytes + bucket_bytes)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "DT_GNU_HASH fixed tables are out of bounds");
+        }
+        std::uint64_t maximum_chain_bytes = 0U;
+        bool chain_range_found = false;
+        for (const GuestElfLoadSegment& segment : image.load_segments) {
+            if (segment.type != PT_LOAD ||
+                !has_protection(segment.protection, GuestMemoryProtection::Read)) {
+                continue;
+            }
+            std::uint64_t segment_end = 0U;
+            std::uint64_t runtime_begin = 0U;
+            std::uint64_t runtime_end = 0U;
+            if (add_overflow(segment.virtual_address, segment.memory_size, segment_end) ||
+                !runtime_address(image, segment.virtual_address, runtime_begin) ||
+                !runtime_address(image, segment_end, runtime_end)) {
+                continue;
+            }
+            if (chains_address >= runtime_begin && chains_address <= runtime_end) {
+                maximum_chain_bytes = runtime_end - chains_address;
+                chain_range_found = true;
+                break;
+            }
+        }
+        if (!chain_range_found || maximum_chain_bytes < sizeof(std::uint32_t)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "DT_GNU_HASH chains are outside readable PT_LOAD");
+        }
+        std::uint64_t maximum_chain_count = maximum_chain_bytes / sizeof(std::uint32_t);
+        if (maximum_chain_count > options_.maximum_symbols) {
+            maximum_chain_count = options_.maximum_symbols;
+        }
+        std::uint64_t derived_count = symbol_offset;
+        for (std::uint32_t bucket_index = 0U; bucket_index < bucket_count; ++bucket_index) {
+            std::uint64_t bucket_offset = 0U;
+            std::uint64_t bucket_address = 0U;
+            if (multiply_overflow(bucket_index, sizeof(std::uint32_t), bucket_offset) ||
+                add_overflow(buckets_address, bucket_offset, bucket_address)) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument, "DT_GNU_HASH bucket address overflows");
+            }
+            std::uint32_t symbol_index = 0U;
+            hash_read = read_guest(image, bucket_address, &symbol_index, sizeof(symbol_index));
+            if (!hash_read.ok()) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    hash_read.code, hash_read.message);
+            }
+            if (symbol_index == 0U) {
+                continue;
+            }
+            if (symbol_index < symbol_offset) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument, "DT_GNU_HASH bucket precedes symbol offset");
+            }
+            std::uint64_t chain_index = static_cast<std::uint64_t>(symbol_index) - symbol_offset;
+            bool terminated_chain = false;
+            while (chain_index < maximum_chain_count) {
+                std::uint64_t chain_offset = 0U;
+                std::uint64_t chain_address = 0U;
+                if (multiply_overflow(chain_index, sizeof(std::uint32_t), chain_offset) ||
+                    add_overflow(chains_address, chain_offset, chain_address)) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument, "DT_GNU_HASH chain address overflows");
+                }
+                std::uint32_t chain_value = 0U;
+                hash_read = read_guest(image, chain_address, &chain_value, sizeof(chain_value));
+                if (!hash_read.ok()) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        hash_read.code, hash_read.message);
+                }
+                const std::uint64_t current_symbol =
+                    static_cast<std::uint64_t>(symbol_offset) + chain_index;
+                if (current_symbol >= options_.maximum_symbols) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::ResourceExhausted, "GNU hash symbol count exceeds limit");
+                }
+                derived_count = std::max(derived_count, current_symbol + 1U);
+                if ((chain_value & 1U) != 0U) {
+                    terminated_chain = true;
+                    break;
+                }
+                ++chain_index;
+            }
+            if (!terminated_chain) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument, "DT_GNU_HASH chain is unterminated");
+            }
+        }
+        info.symbol_count = std::max(info.symbol_count, derived_count);
+    }
+#endif
+
+    if (info.symbol_count > options_.maximum_symbols) {
+        return EngineResult<GuestElfDynamicInfo>::failure(
+            EngineErrorCode::ResourceExhausted, "dynamic symbol count exceeds configured limit");
+    }
+    if (info.symbol_count != 0U) {
+        if (info.symbol_table == 0U || info.symbol_entry_size != sizeof(Elf64_Sym) ||
+            info.string_table == 0U || info.string_table_size == 0U) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "dynamic symbol metadata is incomplete");
+        }
+        std::uint64_t symbol_bytes = 0U;
+        std::uint64_t symbol_address = 0U;
+        if (multiply_overflow(info.symbol_count, sizeof(Elf64_Sym), symbol_bytes) ||
+            !runtime_address(image, info.symbol_table, symbol_address) ||
+            !readable_range(image, symbol_address, symbol_bytes)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "dynamic symbol table is out of bounds");
+        }
+    }
+
     if ((info.rela_size == 0U) != (info.rela_table == 0U) ||
         (info.rela_size != 0U &&
          (info.rela_entry_size != sizeof(Elf64_Rela) ||
@@ -370,8 +543,8 @@ EngineError GuestLinker::relocate(
         return EngineError::success();
     }
 
-    std::uint64_t symbol_count = 0U;
-    if (info.sysv_hash != 0U) {
+    const std::uint64_t symbol_count = info.symbol_count;
+    if (info.sysv_hash != 0U && symbol_count == 0U) {
         std::uint64_t hash_address = 0U;
         if (!runtime_address(image, info.sysv_hash, hash_address)) {
             return {EngineErrorCode::InvalidArgument, "DT_HASH address overflows"};
@@ -448,7 +621,7 @@ EngineError GuestLinker::relocate(
                 if (!resolver || info.symbol_table == 0U ||
                     info.symbol_entry_size != sizeof(Elf64_Sym) ||
                     info.string_table == 0U || info.string_table_size == 0U ||
-                    info.sysv_hash == 0U || symbol_index >= symbol_count) {
+                    info.symbol_count == 0U || symbol_index >= info.symbol_count) {
                     return {EngineErrorCode::InvalidArgument,
                             "symbol relocation lacks valid SYMTAB/STRTAB/DT_HASH bounds"};
                 }
