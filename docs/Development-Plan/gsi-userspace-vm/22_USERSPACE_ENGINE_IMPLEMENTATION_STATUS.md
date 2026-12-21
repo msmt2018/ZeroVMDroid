@@ -26,7 +26,7 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_linker.h` | Dynamic metadata and symbol resolver contract | SOURCE-WRITTEN |
-| `userspace-engine/src/guest_linker.cpp` | Overflow-checked dynamic addresses, readable/writable PT_LOAD enforcement, bounded SysV hash/symbol lookup, REL/RELR rejection, staged AArch64 RELA relocation with overlap checks | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_linker.cpp` | Overflow-checked dynamic addresses, readable/writable PT_LOAD enforcement, bounded SysV hash/symbol lookup, REL/RELR rejection, staged AArch64 RELA relocation with overlap checks | SOURCE-WRITTEN |\n| `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h` | Bounded object graph, dependency indices, resource limits and configured Guest library search paths | SOURCE-WRITTEN |\n| `userspace-engine/src/guest_object_graph.cpp` | Recursive DT_NEEDED loading, path confinement, object de-duplication, cycle termination and candidate-graph rollback | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle API | SOURCE-WRITTEN |
 | `userspace-engine/src/runtime_instance.cpp` | Runtime state transitions and FD cleanup | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit Guest syscall handler registry | SOURCE-WRITTEN |
@@ -63,7 +63,7 @@ It does not yet:
 - implement the Guest dynamic linker or Bionic runtime;
 - enter the ELF entry point.
 
-The GuestProcess implementation builds a candidate executable, optional PT_INTERP image and initial stack before replacing the committed image. PT_INTERP is read only through the injected bounded GuestFileReader; absolute paths containing parent-directory traversal are rejected. Nested interpreters and unresolved DT_NEEDED dependencies are rejected rather than silently ignored. A failed replacement restores the prior process state and keeps the previous image. `start()` remains fail-closed and does not enter Guest code.
+The GuestProcess implementation builds a candidate executable, optional PT_INTERP image and initial stack before replacing the committed image. PT_INTERP is read only through the injected bounded GuestFileReader; absolute paths containing parent-directory traversal are rejected. Nested interpreters are rejected. The standalone GuestObjectGraphLoader now loads bounded DT_NEEDED dependency graphs through GuestFileReader, de-duplicates resolved Guest paths, terminates dependency cycles by object identity, and discards the candidate graph on any failure. GuestProcess has not yet been wired to commit this graph; its current exec path still rejects dependency-bearing executable/interpreter images. A failed replacement restores the prior process state and keeps the previous image. `start()` remains fail-closed and does not enter Guest code.
 
 The ARM64 ABI type and Host architecture gate do not execute Guest instructions.
 No trampoline is enabled. That remains gated on a complete signal/syscall
@@ -138,7 +138,7 @@ tested.
 | GitHub Actions run 16 | SUCCESS; Linux CI completed |
 | GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, readable/writable PT_LOAD enforcement, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; CI pending |
-| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; CI pending |
+| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; Run 50833415534 SUCCESS |\n| Guest object graph | SOURCE-WRITTEN; bounded DT_NEEDED DFS, configured library paths, path validation, de-duplication, cycle termination, per-object/total/depth/object-count limits and candidate rollback; CI pending |
 | Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest Process baseline (Run 50831782227, commit 14bceb4b) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
