@@ -67,8 +67,7 @@ EngineError GuestProcess::exec(
         {AT_PHENT, loaded.value.program_header_entry_size},
         {AT_PHNUM, loaded.value.program_header_count},
         {AT_PAGESZ, GuestAddressSpace::page_size()},
-        {AT_ENTRY, static_cast<std::uint64_t>(loaded.value.entry_point)},
-        {AT_NULL, 0U}
+        {AT_ENTRY, static_cast<std::uint64_t>(loaded.value.entry_point)}
     };
     auto stack = stack_builder_.build(
         address_space, arguments, environment, auxiliary_entries);
