@@ -681,9 +681,10 @@ int main() {
         [&linker, &cross_object_graph](
             const std::string& symbol_name,
             std::uint8_t binding,
-            std::uint8_t type) {
+            std::uint8_t type,
+            const std::string& version) {
             return linker.resolve_symbol(
-                cross_object_graph.value.objects, symbol_name, binding, type);
+                cross_object_graph.value.objects, symbol_name, binding, type, version);
         };
     assert(linker.relocate(
         cross_object_graph.value.objects[0].image,
