@@ -887,6 +887,58 @@ int main() {
     assert(cross_object_relocation_value ==
         cross_object_graph.value.objects[1].image.load_bias + 0x100U);
 
+    auto mismatched_version_root =
+        make_versioned_symbol_relocation_root_aarch64_elf();
+    const char mismatched_version_name[] = "VER_2";
+    std::memcpy(
+        mismatched_version_root.data() + 0x1300U + 15U,
+        mismatched_version_name,
+        sizeof(mismatched_version_name));
+    MapGuestFileReader mismatched_version_reader({
+        {"/system/lib64/libdep.so", make_versioned_gnu_hash_aarch64_elf("VER_1")}
+    });
+    auto mismatched_version_graph = graph_loader.load(
+        "/system/bin/version-mismatch-root",
+        mismatched_version_root,
+        address_space,
+        mismatched_version_reader);
+    assert(mismatched_version_graph.ok());
+    const GuestSymbolResolver mismatched_version_resolver =
+        [&linker, &mismatched_version_graph](
+            const std::string& symbol_name,
+            std::uint8_t binding,
+            std::uint8_t type,
+            const std::string& version) {
+            return linker.resolve_symbol(
+                mismatched_version_graph.value.objects,
+                symbol_name,
+                binding,
+                type,
+                version);
+        };
+    assert(!linker.relocate(
+        mismatched_version_graph.value.objects[0].image,
+        mismatched_version_resolver).ok());
+
+    auto malformed_requirement_bytes =
+        make_versioned_symbol_relocation_root_aarch64_elf();
+    Elf64_Vernaux malformed_requirement{};
+    const std::size_t requirement_auxiliary_offset =
+        0x1720U + sizeof(Elf64_Verneed);
+    std::memcpy(
+        &malformed_requirement,
+        malformed_requirement_bytes.data() + requirement_auxiliary_offset,
+        sizeof(malformed_requirement));
+    malformed_requirement.vna_next = sizeof(Elf64_Vernaux);
+    std::memcpy(
+        malformed_requirement_bytes.data() + requirement_auxiliary_offset,
+        &malformed_requirement,
+        sizeof(malformed_requirement));
+    auto malformed_requirement_image = relocation_loader.load(
+        malformed_requirement_bytes, address_space);
+    assert(malformed_requirement_image.ok());
+    assert(!linker.inspect(malformed_requirement_image.value).ok());
+
     const auto object_graph = graph_loader.load(
         "/system/bin/graph-test", dependency_root, address_space, graph_reader);
     assert(object_graph.ok());
