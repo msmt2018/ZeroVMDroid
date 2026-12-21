@@ -556,6 +556,58 @@ int main() {
     assert(weak_fallback.value.address ==
         weak_only_scope[0].image.load_bias + 0x100U);
 
+    auto invalid_symbol_image_bytes = make_gnu_hash_aarch64_elf();
+    Elf64_Sym invalid_symbol{};
+    std::memcpy(
+        &invalid_symbol,
+        invalid_symbol_image_bytes.data() + 0x1500U + sizeof(Elf64_Sym),
+        sizeof(invalid_symbol));
+    invalid_symbol.st_value = 0x3000U;
+    std::memcpy(
+        invalid_symbol_image_bytes.data() + 0x1500U + sizeof(Elf64_Sym),
+        &invalid_symbol,
+        sizeof(invalid_symbol));
+    auto invalid_symbol_image = relocation_loader.load(
+        invalid_symbol_image_bytes, address_space);
+    assert(invalid_symbol_image.ok());
+    const auto invalid_symbol_info = linker.inspect(invalid_symbol_image.value);
+    assert(invalid_symbol_info.ok());
+    std::vector<GuestLoadedObject> invalid_symbol_scope;
+    invalid_symbol_scope.push_back(GuestLoadedObject{
+        "/system/lib64/libinvalid-symbol.so",
+        std::move(invalid_symbol_image.value),
+        invalid_symbol_info.value,
+        {}
+    });
+    assert(!linker.resolve_symbol(
+        invalid_symbol_scope, "foo", STB_GLOBAL, STT_FUNC).ok());
+
+    auto tls_symbol_image_bytes = make_gnu_hash_aarch64_elf();
+    Elf64_Sym tls_symbol{};
+    std::memcpy(
+        &tls_symbol,
+        tls_symbol_image_bytes.data() + 0x1500U + sizeof(Elf64_Sym),
+        sizeof(tls_symbol));
+    tls_symbol.st_info = ELF64_ST_INFO(STB_GLOBAL, STT_TLS);
+    std::memcpy(
+        tls_symbol_image_bytes.data() + 0x1500U + sizeof(Elf64_Sym),
+        &tls_symbol,
+        sizeof(tls_symbol));
+    auto tls_symbol_image = relocation_loader.load(
+        tls_symbol_image_bytes, address_space);
+    assert(tls_symbol_image.ok());
+    const auto tls_symbol_info = linker.inspect(tls_symbol_image.value);
+    assert(tls_symbol_info.ok());
+    std::vector<GuestLoadedObject> tls_symbol_scope;
+    tls_symbol_scope.push_back(GuestLoadedObject{
+        "/system/lib64/libtls-symbol.so",
+        std::move(tls_symbol_image.value),
+        tls_symbol_info.value,
+        {}
+    });
+    assert(!linker.resolve_symbol(
+        tls_symbol_scope, "foo", STB_GLOBAL, STT_TLS).ok());
+
     const auto dependency_root = make_dependency_aarch64_elf("libdep.so");
     MapGuestFileReader graph_reader({
         {"/system/lib64/libdep.so", make_minimal_aarch64_elf()}
