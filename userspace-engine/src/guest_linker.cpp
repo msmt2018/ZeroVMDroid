@@ -1200,6 +1200,21 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
     std::uint8_t requested_binding,
     std::uint8_t requested_type,
     const std::string& requested_version) const {
+    std::vector<const GuestLoadedObject*> references;
+    references.reserve(scope.size());
+    for (const GuestLoadedObject& object : scope) {
+        references.push_back(&object);
+    }
+    return resolve_symbol(
+        references, name, requested_binding, requested_type, requested_version);
+}
+
+EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
+    const std::vector<const GuestLoadedObject*>& scope,
+    const std::string& name,
+    std::uint8_t requested_binding,
+    std::uint8_t requested_type,
+    const std::string& requested_version) const {
     static_cast<void>(requested_binding);
     if (name.empty() || name.find('\0') != std::string::npos) {
         return EngineResult<GuestResolvedSymbol>::failure(
@@ -1228,7 +1243,11 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
     };
 
     std::optional<GuestResolvedSymbol> first_weak;
-    for (const GuestLoadedObject& object : scope) {
+    for (const GuestLoadedObject* object_pointer : scope) {
+        if (object_pointer == nullptr) {
+            continue;
+        }
+        const GuestLoadedObject& object = *object_pointer;
         const LoadedGuestElf& image = object.image;
         const GuestElfDynamicInfo& info = object.dynamic_info;
         if (info.symbol_count == 0U || info.symbol_table == 0U ||
