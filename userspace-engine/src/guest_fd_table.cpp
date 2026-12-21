@@ -1,0 +1,171 @@
+#include "zerodroid/userspace_engine/guest_fd_table.h"
+
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#include <utility>
+#include <vector>
+
+namespace zerodroid::userspace {
+
+GuestFdTable::~GuestFdTable() {
+    close_all();
+}
+
+GuestFd GuestFdTable::allocate_guest_fd_locked() noexcept {
+    constexpr GuestFd kMaximumGuestFd = 1'048'575;
+    const GuestFd first_candidate = next_guest_fd_;
+
+    do {
+        const GuestFd candidate = next_guest_fd_;
+        next_guest_fd_ = (next_guest_fd_ >= kMaximumGuestFd) ? 0 : next_guest_fd_ + 1;
+        if (entries_.find(candidate) == entries_.end()) {
+            return candidate;
+        }
+    } while (next_guest_fd_ != first_candidate);
+
+    return kInvalidGuestFd;
+}
+
+EngineResult<GuestFd> GuestFdTable::install(HostFd owned_host_fd, bool close_on_exec_flag) {
+    if (owned_host_fd < 0) {
+        return EngineResult<GuestFd>::failure(
+            EngineErrorCode::InvalidArgument,
+            "install requires a valid owned host file descriptor"
+        );
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    const GuestFd guest_fd = allocate_guest_fd_locked();
+    if (guest_fd == kInvalidGuestFd) {
+        return EngineResult<GuestFd>::failure(
+            EngineErrorCode::ResourceExhausted,
+            "guest descriptor table is full"
+        );
+    }
+
+    try {
+        entries_.emplace(guest_fd, Entry{owned_host_fd, close_on_exec_flag});
+    } catch (...) {
+        return EngineResult<GuestFd>::failure(
+            EngineErrorCode::ResourceExhausted,
+            "unable to allocate guest descriptor entry"
+        );
+    }
+
+    return EngineResult<GuestFd>::success(guest_fd);
+}
+
+EngineResult<GuestFd> GuestFdTable::duplicate(GuestFd source, bool close_on_exec_flag) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto source_it = entries_.find(source);
+    if (source_it == entries_.end()) {
+        return EngineResult<GuestFd>::failure(
+            EngineErrorCode::DescriptorNotFound,
+            "source guest descriptor does not exist"
+        );
+    }
+
+    const int duplicated_fd = ::fcntl(source_it->second.host_fd, F_DUPFD_CLOEXEC, 0);
+    if (duplicated_fd < 0) {
+        return EngineResult<GuestFd>::failure(
+            EngineErrorCode::DescriptorOperationFailed,
+            "host descriptor duplication failed"
+        );
+    }
+
+    const GuestFd guest_fd = allocate_guest_fd_locked();
+    if (guest_fd == kInvalidGuestFd) {
+        ::close(duplicated_fd);
+        return EngineResult<GuestFd>::failure(
+            EngineErrorCode::ResourceExhausted,
+            "guest descriptor table is full"
+        );
+    }
+
+    try {
+        entries_.emplace(guest_fd, Entry{duplicated_fd, close_on_exec_flag});
+    } catch (...) {
+        ::close(duplicated_fd);
+        return EngineResult<GuestFd>::failure(
+            EngineErrorCode::ResourceExhausted,
+            "unable to allocate duplicated guest descriptor entry"
+        );
+    }
+
+    return EngineResult<GuestFd>::success(guest_fd);
+}
+
+EngineResult<HostFd> GuestFdTable::lookup(GuestFd guest_fd) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(guest_fd);
+    if (it == entries_.end()) {
+        return EngineResult<HostFd>::failure(
+            EngineErrorCode::DescriptorNotFound,
+            "guest descriptor does not exist"
+        );
+    }
+    return EngineResult<HostFd>::success(it->second.host_fd);
+}
+
+EngineError GuestFdTable::close(GuestFd guest_fd) {
+    HostFd host_fd = kInvalidHostFd;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = entries_.find(guest_fd);
+        if (it == entries_.end()) {
+            return EngineError{EngineErrorCode::DescriptorNotFound, "guest descriptor does not exist"};
+        }
+        host_fd = it->second.host_fd;
+        entries_.erase(it);
+    }
+
+    if (::close(host_fd) != 0 && errno != EINTR) {
+        return EngineError{EngineErrorCode::DescriptorOperationFailed, "host descriptor close failed"};
+    }
+    return EngineError::success();
+}
+
+void GuestFdTable::close_on_exec() noexcept {
+    std::vector<HostFd> descriptors;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (auto it = entries_.begin(); it != entries_.end();) {
+            if (it->second.close_on_exec) {
+                descriptors.push_back(it->second.host_fd);
+                it = entries_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (const HostFd fd : descriptors) {
+        if (fd >= 0) {
+            static_cast<void>(::close(fd));
+        }
+    }
+}
+
+void GuestFdTable::close_all() noexcept {
+    std::vector<HostFd> descriptors;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        descriptors.reserve(entries_.size());
+        for (const auto& entry : entries_) {
+            descriptors.push_back(entry.second.host_fd);
+        }
+        entries_.clear();
+    }
+    for (const HostFd fd : descriptors) {
+        if (fd >= 0) {
+            static_cast<void>(::close(fd));
+        }
+    }
+}
+
+std::size_t GuestFdTable::size() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return entries_.size();
+}
+
+}  // namespace zerodroid::userspace
