@@ -43,7 +43,6 @@ EngineError GuestProcess::exec(
         previous_state = state_;
         state_ = GuestProcessState::Loading;
         last_error_.clear();
-        exit_code_.reset();
     }
 
     auto loaded = elf_loader_.load(executable, address_space);
