@@ -63,7 +63,7 @@ It does not yet:
 - implement the Guest dynamic linker or Bionic runtime;
 - enter the ELF entry point.
 
-The GuestProcess implementation builds a candidate executable, optional PT_INTERP image and initial stack before replacing the committed image. PT_INTERP is read only through the injected bounded GuestFileReader; absolute paths containing parent-directory traversal are rejected. Nested interpreters are rejected. The standalone GuestObjectGraphLoader now loads bounded DT_NEEDED dependency graphs through GuestFileReader, de-duplicates resolved Guest paths, terminates dependency cycles by object identity, and discards the candidate graph on any failure. GuestProcess has not yet been wired to commit this graph; its current exec path still rejects dependency-bearing executable/interpreter images. A failed replacement restores the prior process state and keeps the previous image. `start()` remains fail-closed and does not enter Guest code.
+The GuestProcess implementation builds candidate executable and optional PT_INTERP object graphs through the injected bounded GuestFileReader. It loads bounded DT_NEEDED dependency graphs, de-duplicates resolved Guest paths, terminates dependency cycles by object identity, resolves symbols across the executable graph and interpreter graph, relocates each candidate object, and commits the candidate image only after all graph relocations and initial-stack construction succeed. A failed replacement restores the prior process state and keeps the previous image. `start()` remains fail-closed and does not enter Guest code.
 
 The ARM64 ABI type and Host architecture gate do not execute Guest instructions.
 No trampoline is enabled. That remains gated on a complete signal/syscall
@@ -114,13 +114,11 @@ tested.
 3. Extend ELF support with ET_EXEC policy, segment overlap analysis, alignment
    requirements, RELRO and robust PHDR/auxv generation.
 4. Implement a bounded Guest file reader over read-only GSI image readers.
-5. Complete dynamic linker dependency loading, symbol lookup across loaded objects,
-   GNU hash support, Android linker namespaces, symbol versions, RELRO and Bionic
-   compatibility. The current implementation is still limited to one loaded object
-   and a caller-provided symbol resolver.
-6. Implement bounded recursive DT_NEEDED object loading and symbol scopes; PT_INTERP
-   loading is now supported through GuestFileReader, but dependency-bearing images
-   are rejected until the object graph loader is available.
+5. Complete dynamic linker semantics: symbol versioning, GNU unique semantics,
+   Android linker namespaces, RELRO and Bionic compatibility. Bounded DT_NEEDED
+   graph loading and graph-scoped GNU/SysV symbol lookup are implemented.
+6. Expand object-graph semantics and tests for versioned symbol resolution,
+   namespace-specific search scopes and graph-wide relocation protection.
 7. Build a guarded ARM64 trampoline only after syscall/signal mediation is
    implemented; never jump into Guest code before that gate.
 8. Implement process/thread/TLS/futex/signal semantics and the syscall ABI table.
@@ -164,7 +162,7 @@ Do not promote a file or subsystem to a later state without recorded evidence.
 - `GuestLinker::inspect()` validates SysV/GNU hash metadata and the dynamic symbol-table extent before relocation.
 - `GuestProcess::Image` owns executable and optional interpreter dependency graphs.
 - `GuestProcess::exec()` now loads dependency graphs through `GuestFileReader`, rejects nested `PT_INTERP`, relocates candidate objects, and commits the graph transactionally.
-- The external `GuestSymbolResolver` is still not a graph-aware resolver. Cross-object lookup, symbol precedence, GNU hash name lookup, and symbol versions remain pending.
+- The optional external `GuestSymbolResolver` is the final fallback after executable and interpreter graph scopes. Graph-scoped GNU/SysV hash lookup and strong-over-weak precedence are implemented. Symbol versions, GNU unique semantics, Android linker namespaces and full Bionic resolution remain pending.
 - The GNU hash fixture and GuestProcess graph integration tests have been added. Latest CI runs are pending; the earlier object-graph test run `50840655949` failed because its helper declaration was missing in that commit. The declaration correction run `50840679121` succeeded.
 
 
