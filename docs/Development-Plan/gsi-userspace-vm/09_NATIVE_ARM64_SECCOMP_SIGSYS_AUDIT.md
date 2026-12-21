@@ -167,7 +167,7 @@ No gate above is marked passed by this source audit.
 
 1. The syscall compatibility review is complete in [10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md](10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md).
 2. The process/thread runtime review is complete in [11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md](11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md).
-3. Trace execve/execveat, ELF loading, dynamic linker handoff, FD inheritance and seccomp state across process replacement.
-4. Audit the assembly implementation of enter_guest and signal stack switching.
-5. Compare the Plus and baseline runner at function and behavior level, not only file length.
-6. Build and execute the syscall/process test matrix on real Android devices; source inspection alone cannot establish compatibility.
+3. The execve/execveat, runner re-exec, ELF loader, PT_INTERP, FD inheritance and seccomp persistence review is complete in [12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md](12_GUEST_EXEC_ELF_LIFECYCLE_AUDIT.md).
+4. Audit the actual assembly implementation of `enter_guest` and signal stack switching; the C declaration/call site alone does not establish entry ABI correctness.
+5. Compare remaining Plus and baseline native subsystems at function and behavior level, not only file length.
+6. Build and execute the syscall/process/exec test matrix on real Android devices; source inspection alone cannot establish compatibility.
