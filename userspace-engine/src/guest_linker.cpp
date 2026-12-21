@@ -594,7 +594,7 @@ EngineError GuestLinker::relocate(
             }
 
             const std::uint32_t type = ELF64_R_TYPE(relocation.r_info);
-            const std::uint32_t symbol_index = ELF64_R_SYM(relocation.r_info);
+            const std::uint64_t symbol_index = ELF64_R_SYM(relocation.r_info);
             std::uint64_t target = 0U;
             if (!runtime_address(image, relocation.r_offset, target) ||
                 !writable_range(image, target, sizeof(std::uint64_t)) ||
