@@ -203,12 +203,24 @@ EngineError GuestProcess::exec(
         return fail_exec(previous_state, executable_graph.error);
     }
 
-    for (GuestLoadedObject& object : executable_graph.value.objects) {
-        if (!object.image.interpreter.empty()) {
+    for (std::size_t index = 0U;
+         index < executable_graph.value.objects.size();
+         ++index) {
+        GuestLoadedObject& object = executable_graph.value.objects[index];
+        if (index != executable_graph.value.root_index &&
+            !object.image.interpreter.empty()) {
             return fail_exec(
                 previous_state,
                 {EngineErrorCode::InvalidArgument,
                  "PT_INTERP is only valid on the executable root object"});
+        }
+        if (index == executable_graph.value.root_index &&
+            !object.image.interpreter.empty() &&
+            !interpreter_graph.has_value()) {
+            return fail_exec(
+                previous_state,
+                {EngineErrorCode::InvalidState,
+                 "executable PT_INTERP was not loaded into the candidate image"});
         }
         const EngineError relocation = linker_.relocate(object.image, resolver);
         if (!relocation.ok()) {
