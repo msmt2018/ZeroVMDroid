@@ -704,8 +704,20 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                         "DT_VERDEF auxiliary chain exceeds vd_cnt");
                 }
             }
+            const std::uint16_t definition_index =
+                static_cast<std::uint16_t>(definition.vd_ndx & 0x7fffU);
+            if (std::any_of(
+                    info.version_definitions.begin(),
+                    info.version_definitions.end(),
+                    [definition_index](const GuestElfVersionDefinition& existing) {
+                        return existing.index == definition_index;
+                    })) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "DT_VERDEF contains a duplicate version index");
+            }
             info.version_definitions.push_back(GuestElfVersionDefinition{
-                static_cast<std::uint16_t>(definition.vd_ndx & 0x7fffU),
+                definition_index,
                 definition.vd_flags,
                 definition.vd_hash,
                 std::move(primary_name)
@@ -786,6 +798,19 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                     return EngineResult<GuestElfDynamicInfo>::failure(
                         EngineErrorCode::InvalidArgument,
                         "DT_VERNEED contains an invalid version index or name");
+                }
+                const bool duplicate_requirement_index = std::any_of(
+                    info.version_requirements.begin(),
+                    info.version_requirements.end(),
+                    [version_index, &dependency_name](
+                        const GuestElfVersionRequirement& existing) {
+                        return existing.index == version_index &&
+                               existing.file == dependency_name.value;
+                    });
+                if (duplicate_requirement_index) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "DT_VERNEED contains a duplicate version index for one dependency");
                 }
                 info.version_requirements.push_back(GuestElfVersionRequirement{
                     version_index,
