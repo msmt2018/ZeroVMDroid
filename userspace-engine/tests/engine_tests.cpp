@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <elf.h>
+#include <limits>
 #include <unistd.h>
 #include <vector>
 
@@ -249,6 +250,57 @@ int main() {
         0x1200U, &relocated_value, sizeof(relocated_value)).ok());
     assert(relocated_value ==
         static_cast<std::uint64_t>(loaded_relocation_image.value.load_bias) + 0x1234U);
+
+    std::vector<std::uint8_t> unsupported_rel_image = relocation_image;
+    Elf64_Dyn unsupported_rel_tag{};
+    std::memcpy(&unsupported_rel_tag, unsupported_rel_image.data() + 0x200U,
+                sizeof(unsupported_rel_tag));
+    unsupported_rel_tag.d_tag = DT_REL;
+    std::memcpy(unsupported_rel_image.data() + 0x200U, &unsupported_rel_tag,
+                sizeof(unsupported_rel_tag));
+    auto loaded_unsupported_rel = relocation_loader.load(
+        unsupported_rel_image, address_space);
+    assert(loaded_unsupported_rel.ok());
+    assert(!linker.inspect(loaded_unsupported_rel.value).ok());
+
+    std::vector<std::uint8_t> transactional_relocation_image = relocation_image;
+    Elf64_Dyn relocation_size_entry{};
+    std::memcpy(&relocation_size_entry,
+                transactional_relocation_image.data() + 0x200U + sizeof(Elf64_Dyn),
+                sizeof(relocation_size_entry));
+    relocation_size_entry.d_un.d_val = 2U * sizeof(Elf64_Rela);
+    std::memcpy(transactional_relocation_image.data() + 0x200U + sizeof(Elf64_Dyn),
+                &relocation_size_entry, sizeof(relocation_size_entry));
+    Elf64_Rela unsupported_relocation{};
+    unsupported_relocation.r_offset = 0x1208U;
+    unsupported_relocation.r_info = ELF64_R_INFO(0U, 0xFFFFU);
+    std::memcpy(transactional_relocation_image.data() + 0x1100U + sizeof(Elf64_Rela),
+                &unsupported_relocation, sizeof(unsupported_relocation));
+    auto loaded_transactional_relocation = relocation_loader.load(
+        transactional_relocation_image, address_space);
+    assert(loaded_transactional_relocation.ok());
+    assert(!linker.relocate(loaded_transactional_relocation.value).ok());
+    std::uint64_t untouched_relocation_target = 1U;
+    assert(loaded_transactional_relocation.value.memory.read(
+        0x1200U, &untouched_relocation_target,
+        sizeof(untouched_relocation_target)).ok());
+    assert(untouched_relocation_target == 0U);
+
+    std::vector<std::uint8_t> overflowing_dynamic_image = relocation_image;
+    Elf64_Phdr overflowing_dynamic_header{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&overflowing_dynamic_header,
+                overflowing_dynamic_image.data() + dynamic_header_offset,
+                sizeof(overflowing_dynamic_header));
+    overflowing_dynamic_header.p_vaddr =
+        std::numeric_limits<std::uint64_t>::max();
+    std::memcpy(overflowing_dynamic_image.data() + dynamic_header_offset,
+                &overflowing_dynamic_header, sizeof(overflowing_dynamic_header));
+    auto loaded_overflowing_dynamic = relocation_loader.load(
+        overflowing_dynamic_image, address_space);
+    assert(loaded_overflowing_dynamic.ok());
+    assert(!linker.inspect(loaded_overflowing_dynamic.value).ok());
 
     GuestInitialStackBuilder stack_builder;
     const auto initial_stack = stack_builder.build(
