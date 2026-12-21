@@ -90,6 +90,50 @@ std::vector<std::uint8_t> make_interpreted_aarch64_elf(
 
 std::vector<std::uint8_t> make_relocatable_aarch64_elf();
 
+std::vector<std::uint8_t> make_gnu_hash_aarch64_elf() {
+    std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
+    Elf64_Phdr dynamic{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&dynamic, image.data() + dynamic_header_offset, sizeof(dynamic));
+    dynamic.p_filesz = 6U * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    std::memcpy(image.data() + dynamic_header_offset, &dynamic, sizeof(dynamic));
+
+    Elf64_Dyn entries[6]{};
+    entries[0].d_tag = DT_STRTAB;
+    entries[0].d_un.d_ptr = 0x1600U;
+    entries[1].d_tag = DT_STRSZ;
+    entries[1].d_un.d_val = 5U;
+    entries[2].d_tag = DT_SYMTAB;
+    entries[2].d_un.d_ptr = 0x1500U;
+    entries[3].d_tag = DT_SYMENT;
+    entries[3].d_un.d_val = sizeof(Elf64_Sym);
+    entries[4].d_tag = DT_GNU_HASH;
+    entries[4].d_un.d_ptr = 0x1400U;
+    entries[5].d_tag = DT_NULL;
+    std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
+
+    const std::uint32_t hash_header[4] = {1U, 1U, 1U, 5U};
+    const Elf64_Xword bloom = 0U;
+    const std::uint32_t bucket = 1U;
+    const std::uint32_t chain = 1U;
+    std::memcpy(image.data() + 0x1400U, hash_header, sizeof(hash_header));
+    std::memcpy(image.data() + 0x1410U, &bloom, sizeof(bloom));
+    std::memcpy(image.data() + 0x1418U, &bucket, sizeof(bucket));
+    std::memcpy(image.data() + 0x141CU, &chain, sizeof(chain));
+
+    Elf64_Sym symbols[2]{};
+    symbols[1].st_name = 1U;
+    symbols[1].st_info = ELF64_ST_INFO(STB_GLOBAL, STT_FUNC);
+    symbols[1].st_shndx = 1U;
+    symbols[1].st_value = 0x100U;
+    std::memcpy(image.data() + 0x1500U, symbols, sizeof(symbols));
+    const char strings[5] = {'\0', 'f', 'o', 'o', '\0'};
+    std::memcpy(image.data() + 0x1600U, strings, sizeof(strings));
+    return image;
+}
+
 std::vector<std::uint8_t> make_dependency_aarch64_elf(
     const std::string& dependency_name) {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
@@ -446,6 +490,14 @@ int main() {
         overflowing_dynamic_image, address_space);
     assert(loaded_overflowing_dynamic.ok());
     assert(!linker.inspect(loaded_overflowing_dynamic.value).ok());
+
+    const auto gnu_hash_image = make_gnu_hash_aarch64_elf();
+    auto loaded_gnu_hash = relocation_loader.load(gnu_hash_image, address_space);
+    assert(loaded_gnu_hash.ok());
+    const auto gnu_hash_info = linker.inspect(loaded_gnu_hash.value);
+    assert(gnu_hash_info.ok());
+    assert(gnu_hash_info.value.gnu_hash == 0x1400U);
+    assert(gnu_hash_info.value.symbol_count == 2U);
 
     const auto dependency_root = make_dependency_aarch64_elf("libdep.so");
     MapGuestFileReader graph_reader({
