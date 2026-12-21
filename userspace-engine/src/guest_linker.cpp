@@ -161,12 +161,12 @@ EngineResult<std::string> read_string(
             return EngineResult<std::string>::failure(
                 EngineErrorCode::InvalidArgument, "dynamic string address overflows");
         }
-        char character = '\\0';
+        char character = '\0';
         const EngineError error = read_guest(image, address, &character, 1U);
         if (!error.ok()) {
             return EngineResult<std::string>::failure(error.code, error.message);
         }
-        if (character == '\\0') {
+        if (character == '\0') {
             return EngineResult<std::string>::success(std::move(value));
         }
         value.push_back(character);
