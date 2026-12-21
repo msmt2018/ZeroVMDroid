@@ -522,6 +522,7 @@ int main() {
     assert(cyclic_graph.value.objects[1].dependencies.size() == 1U);
     assert(cyclic_graph.value.objects[1].dependencies[0] == 1U);
 
+    MapGuestFileReader missing_dependency_reader({});
     GuestProcess graph_process(GuestProcessConfig{81U, {}, {}});
     const auto graph_process_exec = graph_process.exec(
         dependency_root,
@@ -550,7 +551,6 @@ int main() {
     assert(!constrained_graph_loader.load(
         "/system/bin/graph-test", dependency_root, address_space, graph_reader).ok());
 
-    MapGuestFileReader missing_dependency_reader({});
     assert(!graph_loader.load(
         "/system/bin/graph-test", dependency_root,
         address_space, missing_dependency_reader).ok());
