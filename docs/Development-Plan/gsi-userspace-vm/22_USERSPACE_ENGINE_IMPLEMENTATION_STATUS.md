@@ -19,7 +19,11 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/CMakeLists.txt` | Standalone C++17 static library and CTest target | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Instance, FD, syscall and error types | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD API | SOURCE-WRITTEN |
-| `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |\n| `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |\n| `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_linker.h` | Dynamic metadata and symbol resolver contract | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_linker.cpp` | PT_DYNAMIC, DT_NEEDED, SysV hash and AArch64 RELA processing | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle API | SOURCE-WRITTEN |
 | `userspace-engine/src/runtime_instance.cpp` | Runtime state transitions and FD cleanup | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit Guest syscall handler registry | SOURCE-WRITTEN |
@@ -50,8 +54,9 @@ It does not yet:
 - map fixed-address `ET_EXEC` images;
 - support extended `PN_XNUM` program-header counts;
 - load the PT_INTERP executable;
-- resolve dynamic relocations, TLS relocations, RELRO or Android linker namespaces;
-- load the PT_INTERP executable and resolve dynamic relocations;\n- construct the complete Android/Bionic initial stack contract, including platform-specific auxv policy;
+- load and execute the PT_INTERP executable;
+- implement TLS relocations, RELRO, Android linker namespaces, APEX namespace policy or Bionic symbol-version resolution;
+- construct the complete Android/Bionic initial stack contract, including platform-specific auxv policy;
 - implement the Guest dynamic linker or Bionic runtime;
 - enter the ELF entry point.
 
@@ -104,8 +109,10 @@ tested.
 3. Extend ELF support with ET_EXEC policy, segment overlap analysis, alignment
    requirements, RELRO and robust PHDR/auxv generation.
 4. Implement a bounded Guest file reader over read-only GSI image readers.
-5. Implement the Guest dynamic linker/Bionic loading contract and relocation
-   processing.
+5. Complete dynamic linker dependency loading, symbol lookup across loaded objects,
+   GNU hash support, Android linker namespaces, symbol versions, RELRO and Bionic
+   compatibility. The current first pass only parses metadata and applies supported
+   AArch64 RELA entries in the current object.
 6. Build a guarded ARM64 trampoline only after syscall/signal mediation is
    implemented; never jump into Guest code before that gate.
 7. Implement process/thread/TLS/futex/signal semantics and the syscall ABI table.
@@ -120,7 +127,10 @@ tested.
 | Evidence | Result |
 |---|---|
 | GitHub source writes | Committed to main |
-| GitHub Actions run 16 (commit d9c3e1294548a0bd1986180d6886ff85c3200c57) | SUCCESS; Linux CI completed |\n| Guest initial-stack changes | SOURCE-WRITTEN; new CI run required |
+| GitHub Actions run 16 | SUCCESS; Linux CI completed |
+| GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
+| Guest linker source changes | SOURCE-WRITTEN; new CI run required |
+| Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
 | Android NDK build | Not performed |
 | Android device execution | Not performed |
