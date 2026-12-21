@@ -103,7 +103,8 @@ bool writable_range(
     }
     const std::uint64_t virtual_address = address - bias;
     for (const GuestElfLoadSegment& segment : image.load_segments) {
-        if (!has_protection(segment.protection, GuestMemoryProtection::Write)) {
+        if (segment.type != PT_LOAD ||
+            !has_protection(segment.protection, GuestMemoryProtection::Write)) {
             continue;
         }
         std::uint64_t segment_end = 0U;
