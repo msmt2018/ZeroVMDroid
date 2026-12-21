@@ -46,16 +46,16 @@ public:
     [[nodiscard]] EngineError protect(
         std::size_t offset,
         std::size_t length,
-        GuestMemoryProtection protection) noexcept;
+        GuestMemoryProtection protection);
     [[nodiscard]] EngineError write(
         std::size_t offset,
         const void* source,
-        std::size_t length) noexcept;
-    [[nodiscard]] EngineError zero(std::size_t offset, std::size_t length) noexcept;
+        std::size_t length);
+    [[nodiscard]] EngineError zero(std::size_t offset, std::size_t length);
     [[nodiscard]] EngineError read(
         std::size_t offset,
         void* destination,
-        std::size_t length) const noexcept;
+        std::size_t length) const;
     void reset() noexcept;
 
 private:
@@ -70,7 +70,7 @@ public:
     [[nodiscard]] EngineResult<GuestMemoryRegion> reserve(
         std::size_t size,
         GuestMemoryProtection initial_protection =
-            GuestMemoryProtection::Read | GuestMemoryProtection::Write) const noexcept;
+            GuestMemoryProtection::Read | GuestMemoryProtection::Write) const;
 
     [[nodiscard]] static std::size_t page_size() noexcept;
 };
