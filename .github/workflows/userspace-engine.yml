@@ -1,0 +1,47 @@
+name: Userspace Kernel Engine
+
+on:
+  push:
+    paths:
+      - "userspace-engine/**"
+      - ".github/workflows/userspace-engine.yml"
+  pull_request:
+    paths:
+      - "userspace-engine/**"
+      - ".github/workflows/userspace-engine.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-cmake:
+    name: Native CMake / C++17
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type:
+          - Debug
+          - Release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install CMake and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes cmake ninja-build
+
+      - name: Configure
+        run: |
+          cmake -S userspace-engine -B build/userspace-engine \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build/userspace-engine --parallel 2
+
+      - name: Test
+        run: ctest --test-dir build/userspace-engine --output-on-failure
