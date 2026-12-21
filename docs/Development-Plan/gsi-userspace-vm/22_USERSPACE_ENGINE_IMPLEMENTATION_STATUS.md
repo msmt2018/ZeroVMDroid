@@ -138,7 +138,7 @@ tested.
 | GitHub Actions run 16 | SUCCESS; Linux CI completed |
 | GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, readable/writable PT_LOAD enforcement, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; Runs 50833596938, 50833575720 SUCCESS |
-| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; Run 50833415534 SUCCESS |\n| Guest object graph | SOURCE-WRITTEN; bounded DT_NEEDED DFS, configured library paths, path validation, de-duplication, cycle termination, per-object/total/depth/object-count limits and candidate rollback; Runs 50840555154–50840679121 pending at last check |
+| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; Run 50833415534 SUCCESS |\n| Guest object graph | SOURCE-WRITTEN; bounded DT_NEEDED DFS, configured library paths, path validation, de-duplication, cycle termination, per-object/total/depth/object-count limits and candidate rollback; API/loader CI SUCCESS, test run 50840655949 failed on helper declaration order and later declaration fix run 50840679121 SUCCESS |
 | Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest Process baseline (Run 50831782227, commit 14bceb4b) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
@@ -156,3 +156,13 @@ tested.
 - QUALIFIED: passed the release acceptance matrix.
 
 Do not promote a file or subsystem to a later state without recorded evidence.
+
+
+### GNU Hash and process integration update
+
+- `GuestElfDynamicInfo` now exposes `gnu_hash` and bounded `symbol_count`.
+- `GuestLinker::inspect()` validates SysV/GNU hash metadata and the dynamic symbol-table extent before relocation.
+- `GuestProcess::Image` owns executable and optional interpreter dependency graphs.
+- `GuestProcess::exec()` now loads dependency graphs through `GuestFileReader`, rejects nested `PT_INTERP`, relocates candidate objects, and commits the graph transactionally.
+- The external `GuestSymbolResolver` is still not a graph-aware resolver. Cross-object lookup, symbol precedence, GNU hash name lookup, and symbol versions remain pending.
+- The GNU hash fixture and GuestProcess graph integration tests have been added. Latest CI runs are pending; the earlier object-graph test run `50840655949` failed because its helper declaration was missing in that commit. The declaration correction run `50840679121` succeeded.
