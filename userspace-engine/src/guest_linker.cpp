@@ -802,10 +802,9 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                 const bool duplicate_requirement_index = std::any_of(
                     info.version_requirements.begin(),
                     info.version_requirements.end(),
-                    [version_index, &dependency_name](
+                    [version_index](
                         const GuestElfVersionRequirement& existing) {
-                        return existing.index == version_index &&
-                               existing.file == dependency_name.value;
+                        return existing.index == version_index;
                     });
                 if (duplicate_requirement_index) {
                     return EngineResult<GuestElfDynamicInfo>::failure(
