@@ -67,6 +67,32 @@ bool runtime_address(
         static_cast<std::uint64_t>(image.load_bias), virtual_address, output);
 }
 
+bool readable_range(
+    const LoadedGuestElf& image,
+    std::uint64_t address,
+    std::uint64_t size) noexcept {
+    if (address < image.load_bias) {
+        return false;
+    }
+    const std::uint64_t virtual_address = address - image.load_bias;
+    for (const GuestElfLoadSegment& segment : image.load_segments) {
+        if (segment.type != PT_LOAD ||
+            !has_protection(segment.protection, GuestMemoryProtection::Read)) {
+            continue;
+        }
+        std::uint64_t segment_end = 0U;
+        if (add_overflow(segment.virtual_address, segment.memory_size, segment_end)) {
+            return false;
+        }
+        if (virtual_address >= segment.virtual_address &&
+            virtual_address <= segment_end &&
+            size <= segment_end - virtual_address) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool writable_range(
     const LoadedGuestElf& image,
     std::uint64_t address,
@@ -98,9 +124,10 @@ EngineError read_guest(
     std::uint64_t address,
     void* destination,
     std::size_t size) {
-    if (!mapped_range(image, address, size)) {
+    if (!mapped_range(image, address, size) ||
+        !readable_range(image, address, size)) {
         return {EngineErrorCode::InvalidArgument,
-                "dynamic ELF address is outside loaded image"};
+                "dynamic ELF address is outside readable PT_LOAD memory"};
     }
     const std::uint64_t offset = address - image.memory.guest_base();
     if (offset > std::numeric_limits<std::size_t>::max()) {
