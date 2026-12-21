@@ -1,10 +1,10 @@
 #include "zerodroid/userspace_engine/guest_elf_loader.h"
 
 #include <algorithm>
+#include <cstring>
 #include <elf.h>
 #include <limits>
 #include <string>
-#include <sys/mman.h>
 #include <utility>
 #include <vector>
 
@@ -46,20 +46,6 @@ GuestMemoryProtection segment_protection(std::uint32_t flags) {
     }
     if ((flags & PF_X) != 0U) {
         result = result | GuestMemoryProtection::Execute;
-    }
-    return result;
-}
-
-int native_protection(GuestMemoryProtection protection) {
-    int result = PROT_NONE;
-    if (has_protection(protection, GuestMemoryProtection::Read)) {
-        result |= PROT_READ;
-    }
-    if (has_protection(protection, GuestMemoryProtection::Write)) {
-        result |= PROT_WRITE;
-    }
-    if (has_protection(protection, GuestMemoryProtection::Execute)) {
-        result |= PROT_EXEC;
     }
     return result;
 }
@@ -107,6 +93,7 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
     }
     if (header.e_phentsize != sizeof(Elf64_Phdr) ||
         header.e_phnum == 0U ||
+        header.e_phnum == PN_XNUM ||
         header.e_phnum > options_.maximum_program_headers) {
         return EngineResult<LoadedGuestElf>::failure(
             EngineErrorCode::InvalidArgument, "invalid ELF program-header table");
@@ -132,6 +119,8 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
     std::uint64_t minimum_page = std::numeric_limits<std::uint64_t>::max();
     std::uint64_t maximum_page = 0U;
     std::string interpreter;
+    bool has_interpreter = false;
+    bool entry_is_executable = false;
 
     for (std::uint16_t index = 0U; index < header.e_phnum; ++index) {
         Elf64_Phdr program{};
@@ -144,11 +133,11 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
         headers.push_back(program);
 
         if (program.p_type == PT_INTERP) {
-            if (program.p_filesz < 2U || program.p_filesz > 4096U ||
+            if (has_interpreter || program.p_filesz < 2U || program.p_filesz > 4096U ||
                 program.p_offset > image.size() ||
                 program.p_filesz > image.size() - static_cast<std::size_t>(program.p_offset)) {
                 return EngineResult<LoadedGuestElf>::failure(
-                    EngineErrorCode::InvalidArgument, "invalid PT_INTERP range");
+                    EngineErrorCode::InvalidArgument, "invalid or duplicate PT_INTERP range");
             }
             const auto* begin = reinterpret_cast<const char*>(
                 image.data() + static_cast<std::size_t>(program.p_offset));
@@ -159,9 +148,13 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
                     EngineErrorCode::InvalidArgument, "PT_INTERP is not NUL terminated");
             }
             interpreter.assign(begin, terminator);
+            has_interpreter = true;
         }
 
         if (program.p_type != PT_LOAD) {
+            continue;
+        }
+        if (program.p_memsz == 0U) {
             continue;
         }
         if (program.p_filesz > program.p_memsz ||
@@ -192,14 +185,19 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
         }
         minimum_page = std::min(minimum_page, segment_begin);
         maximum_page = std::max(maximum_page, segment_end);
+        if ((program.p_flags & PF_X) != 0U &&
+            header.e_entry >= program.p_vaddr && header.e_entry < virtual_end) {
+            entry_is_executable = true;
+        }
     }
 
     if (minimum_page == std::numeric_limits<std::uint64_t>::max() ||
         maximum_page <= minimum_page ||
         maximum_page - minimum_page > options_.maximum_image_size ||
-        header.e_entry < minimum_page || header.e_entry >= maximum_page) {
+        !entry_is_executable) {
         return EngineResult<LoadedGuestElf>::failure(
-            EngineErrorCode::InvalidArgument, "ELF has no valid loadable image or entry point");
+            EngineErrorCode::InvalidArgument,
+            "ELF has no valid loadable image or executable entry point");
     }
 
     const std::uint64_t span64 = maximum_page - minimum_page;
@@ -223,7 +221,7 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
     std::vector<bool> page_is_loaded(page_count, false);
 
     for (const Elf64_Phdr& program : headers) {
-        if (program.p_type != PT_LOAD) {
+        if (program.p_type != PT_LOAD || program.p_memsz == 0U) {
             continue;
         }
         const std::uint64_t relative = program.p_vaddr - minimum_page;
@@ -315,10 +313,13 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
             }
         }
     }
-    if (program_header_address == 0U) {
+    const std::uintptr_t mapped_end = mapped_base + mapped_size;
+    if (program_header_address < mapped_base ||
+        program_header_address > mapped_end ||
+        table_bytes > mapped_end - program_header_address) {
         return EngineResult<LoadedGuestElf>::failure(
             EngineErrorCode::InvalidArgument,
-            "ELF program-header table is not covered by a loadable segment");
+            "ELF program-header table is not covered by the loaded image");
     }
 
     LoadedGuestElf loaded{};
@@ -329,7 +330,7 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
     loaded.program_header_entry_size = header.e_phentsize;
     loaded.program_header_count = header.e_phnum;
     loaded.image_begin = mapped_base;
-    loaded.image_end = mapped_base + mapped_size;
+    loaded.image_end = mapped_end;
     loaded.interpreter = std::move(interpreter);
     return EngineResult<LoadedGuestElf>::success(std::move(loaded));
 }
