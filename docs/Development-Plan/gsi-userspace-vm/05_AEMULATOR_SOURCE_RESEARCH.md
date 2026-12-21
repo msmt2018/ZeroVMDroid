@@ -121,3 +121,10 @@ The main findings are that exec is implemented by re-executing the runner rather
 The assembly review is recorded in [13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md](13_GUEST_ENTRY_ASSEMBLY_ABI_AUDIT.md). It inspects both baseline and Plus `start.S`: process `_start`, the raw syscall wrapper `sc`, Guest transfer `enter_guest`, and the Plus-only private signal-stack helper `on_stack`. The core entry transfer is unchanged between the snapshots; Plus adds the SIGSYS stack-switch helper.
 
 The review confirms a 16-byte-aligned synthetic Guest SP is constructed by C and installed by assembly, x0–x3/x29/x30 are cleared, and control branches to the loaded entry. The stub does not initialize TPIDR_EL0 and leaves other registers/architectural state unspecified; Bionic linker startup must establish Guest TLS. No final disassembly, build, device execution or ABI validation is claimed.
+
+
+## Seventh-stage Guest FD lifecycle and close_range audit
+
+The full review is recorded in [14_GUEST_FD_LIFECYCLE_AND_CLOSE_RANGE_AUDIT.md](14_GUEST_FD_LIFECYCLE_AND_CLOSE_RANGE_AUDIT.md). It inspects the Plus `kf_close_range()` fallback, runtime feature probe, close/dup3 dispatch, Binder FD table, per-thread daemon sockets and SCM_RIGHTS handling.
+
+Critical findings: the fallback accepts `CLOSE_RANGE_UNSHARE` without implementing unshare; it caps enumeration at FD 4095; procfs enumeration and fcntl operations race with concurrent FD mutation; errors can be suppressed; and dup/ fcntl duplication bypasses subsystem side-table registration. The runner has multiple numeric-FD side tables rather than one authoritative per-instance registry. No runtime test is claimed.
