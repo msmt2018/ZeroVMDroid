@@ -90,7 +90,8 @@ std::vector<std::uint8_t> make_interpreted_aarch64_elf(
 
 std::vector<std::uint8_t> make_relocatable_aarch64_elf();
 
-std::vector<std::uint8_t> make_gnu_hash_aarch64_elf(\n    std::uint8_t binding = STB_GLOBAL) {
+std::vector<std::uint8_t> make_gnu_hash_aarch64_elf(
+    std::uint8_t binding = STB_GLOBAL) {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
     Elf64_Phdr dynamic{};
     const std::size_t dynamic_header_offset =
