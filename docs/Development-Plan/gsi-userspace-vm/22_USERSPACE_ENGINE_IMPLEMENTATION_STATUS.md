@@ -25,7 +25,7 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_linker.h` | Dynamic metadata and symbol resolver contract | SOURCE-WRITTEN |
-| `userspace-engine/src/guest_linker.cpp` | PT_DYNAMIC, DT_NEEDED, SysV hash and AArch64 RELA processing | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_linker.cpp` | Overflow-checked dynamic addresses, bounded SysV hash/symbol lookup, REL/RELR rejection, staged AArch64 RELA relocation with overlap checks | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle API | SOURCE-WRITTEN |
 | `userspace-engine/src/runtime_instance.cpp` | Runtime state transitions and FD cleanup | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit Guest syscall handler registry | SOURCE-WRITTEN |
@@ -115,9 +115,10 @@ tested.
 4. Implement a bounded Guest file reader over read-only GSI image readers.
 5. Complete dynamic linker dependency loading, symbol lookup across loaded objects,
    GNU hash support, Android linker namespaces, symbol versions, RELRO and Bionic
-   compatibility. The current first pass only parses metadata and applies supported
-   AArch64 RELA entries in the current object.
-6. Harden and complete the dynamic linker (overflow-safe address arithmetic, REL/RELR rejection, GNU hash and symbol-table bounds), then load PT_INTERP and dependency graphs.
+   compatibility. The current implementation is still limited to one loaded object
+   and a caller-provided symbol resolver.
+6. Load PT_INTERP and recursively resolve DT_NEEDED through a bounded Guest file
+   reader, then implement Android linker namespace and Bionic startup policy.
 7. Build a guarded ARM64 trampoline only after syscall/signal mediation is
    implemented; never jump into Guest code before that gate.
 8. Implement process/thread/TLS/futex/signal semantics and the syscall ABI table.
@@ -134,9 +135,10 @@ tested.
 | GitHub source writes | Committed to main |
 | GitHub Actions run 16 | SUCCESS; Linux CI completed |
 | GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
-| Guest linker source changes | SOURCE-WRITTEN; initial CI runs exposed malformed ELF-loader metadata declarations and missing CMake integration; repaired in subsequent commits; latest CI pending |
+| Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; latest CI pending |
 | Guest process lifecycle | SOURCE-WRITTEN; transactional image replacement and fail-closed execution gate; latest CI pending |
 | Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
+| Guest Process baseline (Run 50831782227, commit 14bceb4b) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
 | Android NDK build | Not performed |
 | Android device execution | Not performed |
