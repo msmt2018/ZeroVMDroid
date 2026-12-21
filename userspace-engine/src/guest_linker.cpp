@@ -253,6 +253,11 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
     bool has_relr = false;
     bool has_android_rel = false;
     bool has_android_rela = false;
+    bool has_versym = false;
+    bool has_verdef = false;
+    bool has_verdefnum = false;
+    bool has_verneed = false;
+    bool has_verneednum = false;
     const std::size_t count = static_cast<std::size_t>(
         dynamic_size / sizeof(Elf64_Dyn));
     if (count > options_.maximum_dynamic_entries) {
@@ -291,6 +296,36 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
             case DT_STRSZ: info.string_table_size = entry.d_un.d_val; break;
             case DT_SYMTAB: info.symbol_table = entry.d_un.d_ptr; break;
             case DT_SYMENT: info.symbol_entry_size = entry.d_un.d_val; break;
+#ifdef DT_VERSYM
+            case DT_VERSYM:
+                info.symbol_version_table = entry.d_un.d_ptr;
+                has_versym = true;
+                break;
+#endif
+#ifdef DT_VERDEF
+            case DT_VERDEF:
+                info.version_definition_table = entry.d_un.d_ptr;
+                has_verdef = true;
+                break;
+#endif
+#ifdef DT_VERDEFNUM
+            case DT_VERDEFNUM:
+                info.version_definition_count = entry.d_un.d_val;
+                has_verdefnum = true;
+                break;
+#endif
+#ifdef DT_VERNEED
+            case DT_VERNEED:
+                info.version_requirement_table = entry.d_un.d_ptr;
+                has_verneed = true;
+                break;
+#endif
+#ifdef DT_VERNEEDNUM
+            case DT_VERNEEDNUM:
+                info.version_requirement_count = entry.d_un.d_val;
+                has_verneednum = true;
+                break;
+#endif
             case DT_HASH: info.sysv_hash = entry.d_un.d_ptr; break;
 #ifdef DT_GNU_HASH
             case DT_GNU_HASH: info.gnu_hash = entry.d_un.d_ptr; break;
@@ -526,6 +561,252 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
             !readable_range(image, symbol_address, symbol_bytes)) {
             return EngineResult<GuestElfDynamicInfo>::failure(
                 EngineErrorCode::InvalidArgument, "dynamic symbol table is out of bounds");
+        }
+    }
+
+    if (has_verdef != has_verdefnum || has_verneed != has_verneednum) {
+        return EngineResult<GuestElfDynamicInfo>::failure(
+            EngineErrorCode::InvalidArgument,
+            "ELF version definition/requirement address and count tags are incomplete");
+    }
+    if ((has_verdef && info.version_definition_count == 0U) ||
+        (has_verneed && info.version_requirement_count == 0U) ||
+        info.version_definition_count > options_.maximum_dynamic_entries ||
+        info.version_requirement_count > options_.maximum_dynamic_entries) {
+        return EngineResult<GuestElfDynamicInfo>::failure(
+            EngineErrorCode::ResourceExhausted,
+            "ELF version definition or requirement count is invalid or exceeds limit");
+    }
+    if ((has_versym || has_verdef || has_verneed) && info.symbol_count == 0U) {
+        return EngineResult<GuestElfDynamicInfo>::failure(
+            EngineErrorCode::InvalidArgument,
+            "ELF symbol version metadata requires a validated dynamic symbol table");
+    }
+
+    if (has_versym) {
+        std::uint64_t versym_address = 0U;
+        std::uint64_t versym_bytes = 0U;
+        if (multiply_overflow(info.symbol_count, sizeof(Elf64_Half), versym_bytes) ||
+            !runtime_address(image, info.symbol_version_table, versym_address) ||
+            !readable_range(image, versym_address, versym_bytes)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument,
+                "DT_VERSYM table is outside readable PT_LOAD memory");
+        }
+        info.symbol_version_indices.resize(
+            static_cast<std::size_t>(info.symbol_count));
+        const EngineError version_read = read_guest(
+            image,
+            versym_address,
+            info.symbol_version_indices.data(),
+            static_cast<std::size_t>(versym_bytes));
+        if (!version_read.ok()) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                version_read.code, version_read.message);
+        }
+    }
+
+    if (has_verdef) {
+        std::uint64_t current_address = 0U;
+        if (!runtime_address(image, info.version_definition_table, current_address)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "DT_VERDEF address overflows");
+        }
+        for (std::uint64_t index = 0U;
+             index < info.version_definition_count;
+             ++index) {
+            Elf64_Verdef definition{};
+            const EngineError definition_read = read_guest(
+                image, current_address, &definition, sizeof(definition));
+            if (!definition_read.ok()) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    definition_read.code, definition_read.message);
+            }
+            if (definition.vd_version != VER_DEF_CURRENT ||
+                definition.vd_cnt == 0U ||
+                definition.vd_aux < sizeof(Elf64_Verdef) ||
+                (definition.vd_ndx & 0x7fffU) <= 1U) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument, "DT_VERDEF record is malformed");
+            }
+            std::uint64_t auxiliary_address = 0U;
+            if (add_overflow(current_address, definition.vd_aux, auxiliary_address)) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument, "DT_VERDEF auxiliary address overflows");
+            }
+            std::string primary_name;
+            for (std::uint16_t auxiliary_index = 0U;
+                 auxiliary_index < definition.vd_cnt;
+                 ++auxiliary_index) {
+                Elf64_Verdaux auxiliary{};
+                const EngineError auxiliary_read = read_guest(
+                    image, auxiliary_address, &auxiliary, sizeof(auxiliary));
+                if (!auxiliary_read.ok()) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        auxiliary_read.code, auxiliary_read.message);
+                }
+                auto version_name = read_string(
+                    image,
+                    string_address,
+                    info.string_table_size,
+                    auxiliary.vda_name);
+                if (!version_name.ok() || version_name.value.empty()) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "DT_VERDEF contains an invalid version name");
+                }
+                if (auxiliary_index == 0U) {
+                    primary_name = std::move(version_name.value);
+                }
+                if (auxiliary_index + 1U < definition.vd_cnt) {
+                    if (auxiliary.vda_next < sizeof(Elf64_Verdaux) ||
+                        add_overflow(
+                            auxiliary_address, auxiliary.vda_next, auxiliary_address)) {
+                        return EngineResult<GuestElfDynamicInfo>::failure(
+                            EngineErrorCode::InvalidArgument,
+                            "DT_VERDEF auxiliary chain is malformed");
+                    }
+                }
+            }
+            info.version_definitions.push_back(GuestElfVersionDefinition{
+                static_cast<std::uint16_t>(definition.vd_ndx & 0x7fffU),
+                definition.vd_flags,
+                definition.vd_hash,
+                std::move(primary_name)
+            });
+            if (index + 1U < info.version_definition_count) {
+                if (definition.vd_next < sizeof(Elf64_Verdef) ||
+                    add_overflow(current_address, definition.vd_next, current_address)) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "DT_VERDEF record chain is malformed");
+                }
+            } else if (definition.vd_next != 0U) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "DT_VERDEF has records beyond DT_VERDEFNUM");
+            }
+        }
+    }
+
+    if (has_verneed) {
+        std::uint64_t current_address = 0U;
+        if (!runtime_address(image, info.version_requirement_table, current_address)) {
+            return EngineResult<GuestElfDynamicInfo>::failure(
+                EngineErrorCode::InvalidArgument, "DT_VERNEED address overflows");
+        }
+        for (std::uint64_t index = 0U;
+             index < info.version_requirement_count;
+             ++index) {
+            Elf64_Verneed requirement{};
+            const EngineError requirement_read = read_guest(
+                image, current_address, &requirement, sizeof(requirement));
+            if (!requirement_read.ok()) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    requirement_read.code, requirement_read.message);
+            }
+            if (requirement.vn_version != VER_NEED_CURRENT ||
+                requirement.vn_cnt == 0U ||
+                requirement.vn_aux < sizeof(Elf64_Verneed)) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument, "DT_VERNEED record is malformed");
+            }
+            auto dependency_name = read_string(
+                image,
+                string_address,
+                info.string_table_size,
+                requirement.vn_file);
+            if (!dependency_name.ok() || dependency_name.value.empty()) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "DT_VERNEED contains an invalid dependency name");
+            }
+            std::uint64_t auxiliary_address = 0U;
+            if (add_overflow(current_address, requirement.vn_aux, auxiliary_address)) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "DT_VERNEED auxiliary address overflows");
+            }
+            for (std::uint16_t auxiliary_index = 0U;
+                 auxiliary_index < requirement.vn_cnt;
+                 ++auxiliary_index) {
+                Elf64_Vernaux auxiliary{};
+                const EngineError auxiliary_read = read_guest(
+                    image, auxiliary_address, &auxiliary, sizeof(auxiliary));
+                if (!auxiliary_read.ok()) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        auxiliary_read.code, auxiliary_read.message);
+                }
+                const std::uint16_t version_index =
+                    static_cast<std::uint16_t>(auxiliary.vna_other & 0x7fffU);
+                auto version_name = read_string(
+                    image,
+                    string_address,
+                    info.string_table_size,
+                    auxiliary.vna_name);
+                if (version_index <= 1U ||
+                    !version_name.ok() ||
+                    version_name.value.empty()) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "DT_VERNEED contains an invalid version index or name");
+                }
+                info.version_requirements.push_back(GuestElfVersionRequirement{
+                    version_index,
+                    auxiliary.vna_flags,
+                    auxiliary.vna_hash,
+                    dependency_name.value,
+                    std::move(version_name.value)
+                });
+                if (auxiliary_index + 1U < requirement.vn_cnt) {
+                    if (auxiliary.vna_next < sizeof(Elf64_Vernaux) ||
+                        add_overflow(
+                            auxiliary_address, auxiliary.vna_next, auxiliary_address)) {
+                        return EngineResult<GuestElfDynamicInfo>::failure(
+                            EngineErrorCode::InvalidArgument,
+                            "DT_VERNEED auxiliary chain is malformed");
+                    }
+                }
+            }
+            if (index + 1U < info.version_requirement_count) {
+                if (requirement.vn_next < sizeof(Elf64_Verneed) ||
+                    add_overflow(current_address, requirement.vn_next, current_address)) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "DT_VERNEED record chain is malformed");
+                }
+            } else if (requirement.vn_next != 0U) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "DT_VERNEED has records beyond DT_VERNEEDNUM");
+            }
+        }
+    }
+
+    if (has_versym) {
+        for (const std::uint16_t raw_index : info.symbol_version_indices) {
+            const std::uint16_t version_index =
+                static_cast<std::uint16_t>(raw_index & 0x7fffU);
+            if (version_index <= 1U) {
+                continue;
+            }
+            const bool defined = std::any_of(
+                info.version_definitions.begin(),
+                info.version_definitions.end(),
+                [version_index](const GuestElfVersionDefinition& definition) {
+                    return definition.index == version_index;
+                });
+            const bool required = std::any_of(
+                info.version_requirements.begin(),
+                info.version_requirements.end(),
+                [version_index](const GuestElfVersionRequirement& requirement) {
+                    return requirement.index == version_index;
+                });
+            if (!defined && !required) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "DT_VERSYM references an unknown version index");
+            }
         }
     }
 
