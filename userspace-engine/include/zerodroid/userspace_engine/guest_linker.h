@@ -21,6 +21,8 @@ struct GuestElfDynamicInfo final {
     std::uint64_t symbol_table{0U};
     std::uint64_t symbol_entry_size{0U};
     std::uint64_t sysv_hash{0U};
+    std::uint64_t gnu_hash{0U};
+    std::uint64_t symbol_count{0U};
     std::uint64_t rela_table{0U};
     std::uint64_t rela_size{0U};
     std::uint64_t rela_entry_size{0U};
@@ -41,6 +43,7 @@ struct GuestLinkerOptions final {
     std::size_t maximum_dynamic_entries{16384U};
     std::size_t maximum_dependencies{4096U};
     std::size_t maximum_relocations{1U << 20U};
+    std::size_t maximum_symbols{1U << 20U};
 };
 
 class GuestLinker final {
