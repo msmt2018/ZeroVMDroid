@@ -177,3 +177,12 @@ Do not promote a file or subsystem to a later state without recorded evidence.
 - Tests now cover GNU hash symbol-count derivation and lookup of a defined function symbol.
 - Unsupported: symbol versions, GNU unique, TLS, IFUNC execution, COPY relocations and Android linker namespace rules.
 - CI for GNU hash, process graph integration and cross-object lookup is pending at last check.
+
+
+### Symbol lookup hardening follow-up
+
+- `GuestLinker::relocate()` now binds defined local, hidden, internal and protected symbols to their own object instead of passing them through global lookup.
+- SysV hash lookup validates bucket and chain indices against `nchain` before reading symbol entries.
+- GNU hash tests now cover a real GNU hash chain, symbol lookup and strong-over-weak precedence.
+- `GuestInitialStackBuilder` NUL validation now uses the correct single-character NUL literal; earlier CI exposed a malformed multi-character literal warning.
+- The first graph-integration CI attempts failed at compile time due to a const symbol-count fallback and missing `<optional>` include. Both source issues have since been corrected. The current head has new CI runs queued/in progress; no current-head pass is claimed.
