@@ -137,8 +137,8 @@ tested.
 | GitHub source writes | Committed to main |
 | GitHub Actions run 16 | SUCCESS; Linux CI completed |
 | GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
-| Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, readable/writable PT_LOAD enforcement, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; CI pending |
-| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; Run 50833415534 SUCCESS |\n| Guest object graph | SOURCE-WRITTEN; bounded DT_NEEDED DFS, configured library paths, path validation, de-duplication, cycle termination, per-object/total/depth/object-count limits and candidate rollback; CI pending |
+| Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, readable/writable PT_LOAD enforcement, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; Runs 50833596938, 50833575720 SUCCESS |
+| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; Run 50833415534 SUCCESS |\n| Guest object graph | SOURCE-WRITTEN; bounded DT_NEEDED DFS, configured library paths, path validation, de-duplication, cycle termination, per-object/total/depth/object-count limits and candidate rollback; Runs 50840555154–50840679121 pending at last check |
 | Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest Process baseline (Run 50831782227, commit 14bceb4b) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
