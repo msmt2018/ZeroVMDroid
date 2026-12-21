@@ -1,6 +1,7 @@
 #include "zerodroid/userspace_engine/guest_arm64_abi.h"
 #include "zerodroid/userspace_engine/guest_elf_loader.h"
 #include "zerodroid/userspace_engine/guest_fd_table.h"
+#include "zerodroid/userspace_engine/guest_initial_stack.h"
 #include "zerodroid/userspace_engine/guest_memory.h"
 #include "zerodroid/userspace_engine/runtime_instance.h"
 #include "zerodroid/userspace_engine/syscall_dispatcher.h"
@@ -139,6 +140,57 @@ int main() {
     std::vector<std::uint8_t> invalid_elf = elf_image;
     invalid_elf[EI_MAG0] = 0U;
     assert(!elf_loader.load(invalid_elf, address_space).ok());
+
+    GuestInitialStackBuilder stack_builder;
+    const auto initial_stack = stack_builder.build(
+        address_space,
+        {"/system/bin/linker64", "--help"},
+        {"ANDROID_ROOT=/system", "ANDROID_DATA=/data"},
+        {{6U, 4096U}, {9U, static_cast<std::uint64_t>(loaded_elf.value.entry_point)}});
+    assert(initial_stack.ok());
+    assert((initial_stack.value.stack_pointer & 0xFU) == 0U);
+    assert(initial_stack.value.argument_count == 2U);
+    assert(initial_stack.value.environment_count == 2U);
+
+    const std::size_t stack_offset = static_cast<std::size_t>(
+        initial_stack.value.stack_pointer - initial_stack.value.memory.guest_base());
+    std::uint64_t stack_argc = 0U;
+    assert(initial_stack.value.memory.read(stack_offset, &stack_argc, sizeof(stack_argc)).ok());
+    assert(stack_argc == 2U);
+
+    std::uint64_t first_argument = 0U;
+    assert(initial_stack.value.memory.read(
+        stack_offset + sizeof(std::uint64_t),
+        &first_argument,
+        sizeof(first_argument)).ok());
+    assert(first_argument != 0U);
+
+    const std::size_t auxiliary_offset = static_cast<std::size_t>(
+        initial_stack.value.auxiliary_vector - initial_stack.value.memory.guest_base());
+    bool found_random = false;
+    bool found_null = false;
+    for (std::size_t index = 0U; index < 8U; ++index) {
+        std::uint64_t pair[2] = {0U, 0U};
+        assert(initial_stack.value.memory.read(
+            auxiliary_offset + index * sizeof(pair),
+            pair,
+            sizeof(pair)).ok());
+        if (pair[0] == 25U) {
+            found_random = pair[1] == initial_stack.value.random_bytes;
+        }
+        if (pair[0] == 0U) {
+            found_null = pair[1] == 0U;
+            break;
+        }
+    }
+    assert(found_random);
+    assert(found_null);
+    assert((initial_stack.value.random_bytes & 0x7U) == 0U);
+
+    GuestInitialStackBuilder constrained_stack(
+        GuestInitialStackOptions{4096U, 1U, 1U, 128U});
+    assert(!constrained_stack.build(
+        address_space, {"one", "two"}, {}, {}).ok());
 
     const EngineError arm64_gate = GuestArm64Abi::validate_entry(
         loaded_elf.value.entry_point, loaded_elf.value.image_end);
