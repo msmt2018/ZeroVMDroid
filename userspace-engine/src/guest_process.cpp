@@ -106,7 +106,6 @@ EngineError GuestProcess::exec(
     }
 
     std::optional<GuestObjectGraph> interpreter_graph;
-    std::uintptr_t interpreter_entry = 0U;
     std::uint64_t interpreter_base = 0U;
     if (!initial_executable.value.interpreter.empty()) {
         if (file_reader == nullptr) {
@@ -165,7 +164,6 @@ EngineError GuestProcess::exec(
         }
         const LoadedGuestElf& root =
             graph.value.objects[graph.value.root_index].image;
-        interpreter_entry = root.entry_point;
         interpreter_base = static_cast<std::uint64_t>(root.load_bias);
         interpreter_graph.emplace(std::move(graph.value));
     }
