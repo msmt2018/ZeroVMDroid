@@ -165,8 +165,8 @@ No gate above is marked passed by this source audit.
 
 ## 9. Next source-review sequence
 
-1. The full syscall switch review is complete and recorded in [10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md](10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md).
-2. Audit clone/clone3, fork-style fallback, thread creation, TLS, futex, clear-tid, robust-list and signal inheritance.
+1. The syscall compatibility review is complete in [10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md](10_GUEST_SYSCALL_COMPATIBILITY_AUDIT.md).
+2. The process/thread runtime review is complete in [11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md](11_GUEST_PROCESS_THREAD_RUNTIME_AUDIT.md).
 3. Trace execve/execveat, ELF loading, dynamic linker handoff, FD inheritance and seccomp state across process replacement.
 4. Audit the assembly implementation of enter_guest and signal stack switching.
 5. Compare the Plus and baseline runner at function and behavior level, not only file length.
