@@ -939,6 +939,42 @@ int main() {
     assert(malformed_requirement_image.ok());
     assert(!linker.inspect(malformed_requirement_image.value).ok());
 
+    auto duplicate_requirement_bytes =
+        make_versioned_symbol_relocation_root_aarch64_elf();
+    Elf64_Verneed duplicate_requirement{};
+    std::memcpy(
+        &duplicate_requirement,
+        duplicate_requirement_bytes.data() + 0x1720U,
+        sizeof(duplicate_requirement));
+    duplicate_requirement.vn_cnt = 2U;
+    std::memcpy(
+        duplicate_requirement_bytes.data() + 0x1720U,
+        &duplicate_requirement,
+        sizeof(duplicate_requirement));
+    Elf64_Vernaux first_requirement_auxiliary{};
+    std::memcpy(
+        &first_requirement_auxiliary,
+        duplicate_requirement_bytes.data() + requirement_auxiliary_offset,
+        sizeof(first_requirement_auxiliary));
+    first_requirement_auxiliary.vna_next = sizeof(Elf64_Vernaux);
+    std::memcpy(
+        duplicate_requirement_bytes.data() + requirement_auxiliary_offset,
+        &first_requirement_auxiliary,
+        sizeof(first_requirement_auxiliary));
+    Elf64_Vernaux duplicate_requirement_auxiliary{};
+    duplicate_requirement_auxiliary.vna_hash = first_requirement_auxiliary.vna_hash;
+    duplicate_requirement_auxiliary.vna_other = first_requirement_auxiliary.vna_other;
+    duplicate_requirement_auxiliary.vna_name = first_requirement_auxiliary.vna_name;
+    std::memcpy(
+        duplicate_requirement_bytes.data() + requirement_auxiliary_offset +
+            sizeof(Elf64_Vernaux),
+        &duplicate_requirement_auxiliary,
+        sizeof(duplicate_requirement_auxiliary));
+    auto duplicate_requirement_image = relocation_loader.load(
+        duplicate_requirement_bytes, address_space);
+    assert(duplicate_requirement_image.ok());
+    assert(!linker.inspect(duplicate_requirement_image.value).ok());
+
     const auto object_graph = graph_loader.load(
         "/system/bin/graph-test", dependency_root, address_space, graph_reader);
     assert(object_graph.ok());
