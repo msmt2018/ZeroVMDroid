@@ -26,8 +26,8 @@ public:
     [[nodiscard]] EngineError start();
     [[nodiscard]] EngineError pause();
     [[nodiscard]] EngineError resume();
-    [[nodiscard]] EngineError stop() noexcept;
-    [[nodiscard]] EngineError fail(std::string reason) noexcept;
+    [[nodiscard]] EngineError stop();
+    [[nodiscard]] EngineError fail(std::string reason);
 
     [[nodiscard]] RuntimeState state() const noexcept;
     [[nodiscard]] VmInstanceId instance_id() const noexcept;
