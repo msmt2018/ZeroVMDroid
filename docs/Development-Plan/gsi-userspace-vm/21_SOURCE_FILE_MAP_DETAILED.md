@@ -232,3 +232,10 @@ limitations, verification evidence and next gates.
 ## 8. Guest ELF object graph loader
 
 The native source now includes `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h` and `userspace-engine/src/guest_object_graph.cpp`. The loader recursively discovers `DT_NEEDED` entries through the injected `GuestFileReader`, resolves plain library filenames only under configured absolute Guest library directories, de-duplicates objects by resolved Guest path, terminates dependency cycles through in-progress object identity, and enforces object-count, recursion-depth, per-file and aggregate-byte limits. It builds a candidate graph whose RAII-owned ELF mappings are discarded on any failure. This stage does not yet perform cross-object symbol lookup, graph-wide relocations, SONAME aliasing, Android linker namespace policy or Bionic symbol-version handling. It is not yet integrated into `GuestProcess::exec`.
+
+
+## 9. GNU Hash and GuestProcess object graph integration
+
+`GuestLinker` now records `DT_GNU_HASH` and derives a bounded dynamic symbol count by validating the GNU hash header, bloom/bucket arrays, bucket indices and terminating chain words against readable `PT_LOAD` memory. SysV `DT_HASH` and GNU hash counts are reconciled conservatively, and the dynamic symbol table range is checked before relocation processing.
+
+`GuestProcess::Image` now owns the executable `GuestObjectGraph` and optional interpreter graph. `exec()` resolves the executable dependency graph through the injected `GuestFileReader`, loads the interpreter and its dependency graph, rejects nested `PT_INTERP`, relocates each candidate object using the supplied external resolver, builds the initial stack, and commits the complete candidate image only after all stages succeed. A missing dependency or relocation failure leaves the prior committed image intact. Cross-object symbol scope is not yet implemented; the resolver remains caller-provided, so this is not yet a complete Android dynamic linker.
