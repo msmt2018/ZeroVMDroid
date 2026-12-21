@@ -313,3 +313,14 @@ Verification:
   progress at the last query. The newer rollback integration test commit
   52ccc88688e7dfe32f1f2c8bdc3a3ec1d28d60c1 is not yet verified by CI.
 - Android NDK/device/GSI validation remains outstanding.
+
+## Android linker namespace implementation batch
+
+- Added `GuestLinkerNamespaceConfig` with an explicit namespace name, ordered library search paths and direct namespace links.
+- `GuestObjectGraphOptions` now supports multiple namespaces and a selected default namespace. The legacy `library_search_paths` field is used only when no explicit namespace table is supplied.
+- Each loaded object records its namespace. Object identity is now keyed by namespace plus resolved path, so the same path can be mapped independently in separate namespaces.
+- `DT_NEEDED` lookup searches the requesting namespace first, then only its explicitly linked namespaces. A system namespace cannot implicitly resolve a vendor or product library merely because that directory exists.
+- Each object graph node receives a bounded visible-object index list. GuestProcess relocation now constructs a symbol lookup scope from the requesting object's namespace visibility rather than passing the entire executable graph to every lookup.
+- Added tests for denied cross-namespace lookup, explicitly linked vendor lookup, explicitly linked APEX runtime lookup, and invalid namespace links.
+- This is a deliberately bounded namespace model, not yet full Bionic linkerconfig semantics. Namespace visibility is configured by the host profile; linkerconfig parsing, namespace exported-library allowlists, SONAME aliasing, permitted-path rules, isolated namespaces, and version-specific Android namespace profiles remain pending.
+- The previous CI run 50877941318 passed on commit `52ccc88688e7dfe32f1f2c8bdc3a3ec1d28d60c1`. The namespace implementation commits are newer and require their own CI result; do not treat them as verified until the corresponding workflow completes.
