@@ -168,3 +168,26 @@ For each upstream file, record:
 ## 6. Status and remaining work
 
 The 1,797 unique AEmulator blob count is a deduplicated content inventory, not a completed audit count. Full source audit remains open. Next audit domains include Bionic/linker, Binder full protocol, graphics buffers/fences, init/property/APEX, filesystem and image readers, JNI/build integration, lifecycle and tests. Complete manifests and per-file evidence must be generated before claiming the entire upstream tree audited.
+
+
+## 7. First ZeroDroid native implementation
+
+The following paths now exist as ZeroDroid-owned source under `userspace-engine/`:
+
+| Actual path | Responsibility | Status |
+|---|---|---|
+| `userspace-engine/CMakeLists.txt` | Standalone C++17 library and CTest build | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/engine_types.h` | Runtime, error, FD and syscall ABI-neutral types | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD ownership API | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_fd_table.cpp` | FD install, duplicate, lookup, close and teardown | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime instance configuration and lifecycle | SOURCE-WRITTEN |
+| `userspace-engine/src/runtime_instance.cpp` | Runtime lifecycle state machine | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit syscall handler registry | SOURCE-WRITTEN |
+| `userspace-engine/src/syscall_dispatcher.cpp` | Fail-closed syscall dispatch | SOURCE-WRITTEN |
+| `userspace-engine/tests/engine_tests.cpp` | Native smoke tests | SOURCE-WRITTEN |
+
+These files are a foundation only. They do not yet execute Guest ARM64 code,
+trap syscalls, load GSI files, boot Android, implement Binder or render a Guest
+display. See
+[`22_USERSPACE_ENGINE_IMPLEMENTATION_STATUS.md`](22_USERSPACE_ENGINE_IMPLEMENTATION_STATUS.md)
+for exact implementation limits and the next gates.
