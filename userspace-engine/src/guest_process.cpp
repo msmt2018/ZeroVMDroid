@@ -9,7 +9,7 @@ namespace {
 
 bool valid_guest_object_path(const std::string& path) {
     if (path.empty() || path.front() != '/' || path.size() > 4096U ||
-        path.find('\\0') != std::string::npos) {
+        path.find('\0') != std::string::npos) {
         return false;
     }
     std::size_t component_begin = 1U;
