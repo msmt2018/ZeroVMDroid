@@ -115,6 +115,7 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
     const std::uint64_t page = static_cast<std::uint64_t>(page_size);
 
     std::vector<Elf64_Phdr> headers;
+    std::vector<GuestElfLoadSegment> load_segments;
     headers.reserve(header.e_phnum);
     std::uint64_t minimum_page = std::numeric_limits<std::uint64_t>::max();
     std::uint64_t maximum_page = 0U;
@@ -130,7 +131,12 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
             return EngineResult<LoadedGuestElf>::failure(
                 EngineErrorCode::InvalidArgument, "truncated ELF program header");
         }
-        headers.push_back(program);\n        if (program.p_type == PT_LOAD || program.p_type == PT_DYNAMIC) {\n            load_segments.push_back(GuestElfLoadSegment{\n                program.p_type, program.p_vaddr, program.p_memsz,\n                segment_protection(program.p_flags)});\n        }
+        headers.push_back(program);
+        if (program.p_type == PT_LOAD || program.p_type == PT_DYNAMIC) {
+            load_segments.push_back(GuestElfLoadSegment{
+                program.p_type, program.p_vaddr, program.p_memsz,
+                segment_protection(program.p_flags)});
+        }
 
         if (program.p_type == PT_INTERP) {
             if (has_interpreter || program.p_filesz < 2U || program.p_filesz > 4096U ||
@@ -331,7 +337,8 @@ EngineResult<LoadedGuestElf> GuestElfLoader::load(
     loaded.program_header_count = header.e_phnum;
     loaded.image_begin = mapped_base;
     loaded.image_end = mapped_end;
-    loaded.interpreter = std::move(interpreter);\n    loaded.load_segments = std::move(load_segments);
+    loaded.interpreter = std::move(interpreter);
+    loaded.load_segments = std::move(load_segments);
     return EngineResult<LoadedGuestElf>::success(std::move(loaded));
 }
 
