@@ -227,3 +227,8 @@ recorded; they are not yet a running Guest execution engine.
 
 See `22_USERSPACE_ENGINE_IMPLEMENTATION_STATUS.md` for exact loader
 limitations, verification evidence and next gates.
+
+
+## 8. Guest ELF object graph loader
+
+The native source now includes `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h` and `userspace-engine/src/guest_object_graph.cpp`. The loader recursively discovers `DT_NEEDED` entries through the injected `GuestFileReader`, resolves plain library filenames only under configured absolute Guest library directories, de-duplicates objects by resolved Guest path, terminates dependency cycles through in-progress object identity, and enforces object-count, recursion-depth, per-file and aggregate-byte limits. It builds a candidate graph whose RAII-owned ELF mappings are discarded on any failure. This stage does not yet perform cross-object symbol lookup, graph-wide relocations, SONAME aliasing, Android linker namespace policy or Bionic symbol-version handling. It is not yet integrated into `GuestProcess::exec`.
