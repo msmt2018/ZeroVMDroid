@@ -702,6 +702,29 @@ int main() {
     assert(weak_fallback.value.address ==
         weak_only_scope[0].image.load_bias + 0x100U);
 
+    auto versioned_provider_image = relocation_loader.load(
+        make_versioned_gnu_hash_aarch64_elf("VER_1"), address_space);
+    assert(versioned_provider_image.ok());
+    const auto versioned_provider_info = linker.inspect(versioned_provider_image.value);
+    assert(versioned_provider_info.ok());
+    assert(versioned_provider_info.value.version_definitions.size() == 1U);
+    assert(versioned_provider_info.value.version_definitions[0].index == 2U);
+    assert(versioned_provider_info.value.version_definitions[0].name == "VER_1");
+    std::vector<GuestLoadedObject> versioned_provider_scope;
+    versioned_provider_scope.push_back(GuestLoadedObject{
+        "/system/lib64/libversioned.so",
+        std::move(versioned_provider_image.value),
+        versioned_provider_info.value,
+        {}
+    });
+    const auto version_match = linker.resolve_symbol(
+        versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC, "VER_1");
+    assert(version_match.ok());
+    assert(!linker.resolve_symbol(
+        versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC, "VER_2").ok());
+    assert(!linker.resolve_symbol(
+        versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC).ok() == false);
+
     auto invalid_symbol_image_bytes = make_gnu_hash_aarch64_elf();
     Elf64_Sym invalid_symbol{};
     std::memcpy(
