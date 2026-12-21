@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.22)
+project(zerodroid_userspace_engine VERSION 0.1.0 LANGUAGES CXX)
+
+include(CTest)
+
+add_library(zerodroid_userspace_engine STATIC
+    src/guest_fd_table.cpp
+    src/runtime_instance.cpp
+    src/syscall_dispatcher.cpp
+)
+
+target_include_directories(zerodroid_userspace_engine
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+target_compile_features(zerodroid_userspace_engine PUBLIC cxx_std_17)
+
+target_compile_options(zerodroid_userspace_engine
+    PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+        -Wconversion
+        -Wsign-conversion
+        -Wshadow
+)
+
+if(BUILD_TESTING)
+    add_executable(zerodroid_userspace_engine_tests
+        tests/engine_tests.cpp
+    )
+    target_link_libraries(zerodroid_userspace_engine_tests
+        PRIVATE zerodroid_userspace_engine
+    )
+    target_compile_features(zerodroid_userspace_engine_tests PRIVATE cxx_std_17)
+    target_compile_options(zerodroid_userspace_engine_tests
+        PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    add_test(NAME zerodroid_userspace_engine_tests COMMAND zerodroid_userspace_engine_tests)
+endif()
