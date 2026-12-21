@@ -1,5 +1,6 @@
 #include "zerodroid/userspace_engine/guest_linker.h"
 
+#include <algorithm>
 #include <elf.h>
 #include <limits>
 #include <string>
@@ -496,16 +497,19 @@ EngineError GuestLinker::relocate(
         return result;
     }
 
-    for (std::size_t index = 0U; index < pending.size(); ++index) {
-        const std::uint64_t begin = pending[index].offset;
-        const std::uint64_t end = begin + sizeof(std::uint64_t);
-        for (std::size_t previous = 0U; previous < index; ++previous) {
-            const std::uint64_t previous_begin = pending[previous].offset;
-            const std::uint64_t previous_end = previous_begin + sizeof(std::uint64_t);
-            if (begin < previous_end && previous_begin < end) {
-                return {EngineErrorCode::InvalidArgument,
-                        "overlapping relocation targets are rejected"};
-            }
+    std::sort(
+        pending.begin(),
+        pending.end(),
+        [](const PendingRelocation& left, const PendingRelocation& right) {
+            return left.offset < right.offset;
+        });
+    for (std::size_t index = 1U; index < pending.size(); ++index) {
+        const std::uint64_t previous_end =
+            static_cast<std::uint64_t>(pending[index - 1U].offset) +
+            sizeof(std::uint64_t);
+        if (static_cast<std::uint64_t>(pending[index].offset) < previous_end) {
+            return {EngineErrorCode::InvalidArgument,
+                    "overlapping relocation targets are rejected"};
         }
     }
 
