@@ -13,6 +13,8 @@
 #include <cstring>
 #include <elf.h>
 #include <limits>
+#include <string>
+#include <utility>
 #include <unistd.h>
 #include <vector>
 
@@ -52,6 +54,63 @@ std::vector<std::uint8_t> make_minimal_aarch64_elf() {
     std::memcpy(image.data() + sizeof(header), &program, sizeof(program));
     return image;
 }
+
+std::vector<std::uint8_t> make_interpreted_aarch64_elf(
+    const std::string& interpreter_path) {
+    std::vector<std::uint8_t> image = make_minimal_aarch64_elf();
+    image.resize(512U, 0U);
+
+    Elf64_Ehdr header{};
+    std::memcpy(&header, image.data(), sizeof(header));
+    header.e_phnum = 2U;
+
+    Elf64_Phdr load{};
+    std::memcpy(&load, image.data() + sizeof(Elf64_Ehdr), sizeof(load));
+    load.p_filesz = image.size();
+
+    Elf64_Phdr interpreter{};
+    interpreter.p_type = PT_INTERP;
+    interpreter.p_flags = PF_R;
+    interpreter.p_offset = 256U;
+    interpreter.p_vaddr = 0x200U;
+    interpreter.p_filesz = interpreter_path.size() + 1U;
+    interpreter.p_memsz = interpreter.p_filesz;
+    interpreter.p_align = 1U;
+
+    std::memcpy(image.data(), &header, sizeof(header));
+    std::memcpy(image.data() + sizeof(Elf64_Ehdr), &load, sizeof(load));
+    std::memcpy(image.data() + sizeof(Elf64_Ehdr) + sizeof(load),
+                &interpreter, sizeof(interpreter));
+    std::memcpy(image.data() + 256U, interpreter_path.c_str(),
+                interpreter_path.size() + 1U);
+    return image;
+}
+
+class StaticGuestFileReader final : public GuestFileReader {
+public:
+    explicit StaticGuestFileReader(std::vector<std::uint8_t> image)
+        : image_(std::move(image)) {}
+
+    EngineResult<std::vector<std::uint8_t>> read_file(
+        const std::string& absolute_guest_path,
+        std::size_t maximum_bytes) const override {
+        last_path_ = absolute_guest_path;
+        if (image_.empty() || image_.size() > maximum_bytes) {
+            return EngineResult<std::vector<std::uint8_t>>::failure(
+                EngineErrorCode::ResourceExhausted,
+                "test Guest file exceeds requested size limit");
+        }
+        return EngineResult<std::vector<std::uint8_t>>::success(image_);
+    }
+
+    [[nodiscard]] const std::string& last_path() const noexcept {
+        return last_path_;
+    }
+
+private:
+    std::vector<std::uint8_t> image_;
+    mutable std::string last_path_;
+};
 
 std::vector<std::uint8_t> make_relocatable_aarch64_elf() {
     constexpr std::size_t image_size = 0x2000U;
@@ -234,6 +293,38 @@ int main() {
     assert(rolled_back_process.state == GuestProcessState::Ready);
     assert(rolled_back_process.entry_point == ready_process.entry_point);
     assert(rolled_back_process.stack_pointer == ready_process.stack_pointer);
+
+    StaticGuestFileReader guest_file_reader(make_minimal_aarch64_elf());
+    GuestProcess interpreter_process(GuestProcessConfig{78U, {}, {}});
+    const auto interpreter_exec = interpreter_process.exec(
+        make_interpreted_aarch64_elf("/system/bin/linker64"),
+        address_space,
+        {"/system/bin/test"},
+        {"ANDROID_ROOT=/system"},
+        {},
+        &guest_file_reader);
+    assert(interpreter_exec.ok());
+    assert(interpreter_process.snapshot().state == GuestProcessState::Ready);
+    assert(interpreter_process.snapshot().entry_point != 0U);
+    assert(guest_file_reader.last_path() == "/system/bin/linker64");
+
+    GuestProcess missing_reader_process(GuestProcessConfig{79U, {}, {}});
+    assert(!missing_reader_process.exec(
+        make_interpreted_aarch64_elf("/system/bin/linker64"),
+        address_space,
+        {"/system/bin/test"},
+        {}).ok());
+    assert(missing_reader_process.snapshot().state == GuestProcessState::Failed);
+
+    GuestProcess traversal_process(GuestProcessConfig{80U, {}, {}});
+    assert(!traversal_process.exec(
+        make_interpreted_aarch64_elf("/system/../linker64"),
+        address_space,
+        {"/system/bin/test"},
+        {},
+        {},
+        &guest_file_reader).ok());
+    assert(traversal_process.snapshot().state == GuestProcessState::Failed);
 
 
     GuestElfLoader relocation_loader;
