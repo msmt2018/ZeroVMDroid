@@ -206,6 +206,14 @@ int main() {
     assert(loaded_elf.value.program_header_count == 1U);
     assert(loaded_elf.value.interpreter.empty());
 
+    std::uint8_t bss_byte = 1U;
+    assert(loaded_elf.value.memory.read(512U, &bss_byte, sizeof(bss_byte)).ok());
+    assert(bss_byte == 0U);
+
+    std::vector<std::uint8_t> invalid_elf = elf_image;
+    invalid_elf[EI_MAG0] = 0U;
+    assert(!elf_loader.load(invalid_elf, address_space).ok());
+
     GuestProcess process(GuestProcessConfig{77U, {}, {}});
     assert(process.snapshot().state == GuestProcessState::New);
     const auto process_exec = process.exec(
@@ -226,13 +234,6 @@ int main() {
     assert(rolled_back_process.entry_point == ready_process.entry_point);
     assert(rolled_back_process.stack_pointer == ready_process.stack_pointer);
 
-    std::uint8_t bss_byte = 1U;
-    assert(loaded_elf.value.memory.read(512U, &bss_byte, sizeof(bss_byte)).ok());
-    assert(bss_byte == 0U);
-
-    std::vector<std::uint8_t> invalid_elf = elf_image;
-    invalid_elf[EI_MAG0] = 0U;
-    assert(!elf_loader.load(invalid_elf, address_space).ok());
 
     GuestElfLoader relocation_loader;
     const auto relocation_image = make_relocatable_aarch64_elf();
