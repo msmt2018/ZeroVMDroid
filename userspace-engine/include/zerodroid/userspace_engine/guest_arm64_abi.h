@@ -29,7 +29,7 @@ public:
     [[nodiscard]] static bool host_supports_native_execution() noexcept;
     [[nodiscard]] static EngineError validate_entry(
         std::uint64_t entry_point,
-        std::uint64_t stack_pointer) noexcept;
+        std::uint64_t stack_pointer);
 };
 
 }  // namespace zerodroid::userspace
