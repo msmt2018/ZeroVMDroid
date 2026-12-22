@@ -255,3 +255,13 @@ and per-object visible-object indices used by GuestProcess relocation. The curre
 implementation is a foundation only: it does not yet parse Android linkerconfig files
 or implement every Bionic namespace rule, exported-library allowlists, SONAME aliases,
 permitted paths, isolated namespace behavior, or Android-version-specific defaults.
+
+
+## 11. ELF version hash and weak-version propagation
+
+- `guest_linker.h` defines the resolver contract with version name, exact ELF version hash and weak-version requirement metadata.
+- `guest_linker.cpp` extracts `vna_hash` and `vna_flags` from the consumer's validated version requirement. Provider symbol lookup matches the version name and exact `vd_hash`.
+- Missing symbols under `VER_FLG_WEAK` may resolve to the relocation addend. Non-missing resolver errors remain fatal.
+- `guest_process.cpp` forwards version hash and weak-version metadata through primary namespace scope, secondary interpreter/executable scope and external resolver fallback.
+- `engine_tests.cpp` covers hash mismatch and weak-version fallback.
+- CI for this change is pending; consult the verification record in `22_USERSPACE_ENGINE_IMPLEMENTATION_STATUS.md`.
