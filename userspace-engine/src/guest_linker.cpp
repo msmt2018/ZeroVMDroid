@@ -1107,7 +1107,8 @@ EngineError GuestLinker::relocate(
                         required_version_hash,
                         weak_version_requirement);
                     if (!resolved.ok()) {
-                        if (symbol_binding != STB_WEAK && !weak_version_requirement) {
+                        if (resolved.error.code != EngineErrorCode::InvalidState ||
+                            (symbol_binding != STB_WEAK && !weak_version_requirement)) {
                             return resolved.error;
                         }
                         if (!add_signed(0U, relocation.r_addend, value)) {
@@ -1335,8 +1336,7 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
                         const GuestElfVersionDefinition& candidate_version) {
                         return candidate_version.index == version_index &&
                                candidate_version.name == requested_version &&
-                               (requested_version_hash == 0U ||
-                                candidate_version.hash == requested_version_hash);
+                               candidate_version.hash == requested_version_hash;
                     });
                 if (definition == info.version_definitions.end()) {
                     return EngineResult<std::optional<GuestResolvedSymbol>>::success(
