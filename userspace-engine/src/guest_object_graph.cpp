@@ -134,8 +134,7 @@ bool namespace_allows_directory(
 
 EngineResult<std::vector<std::string>> expand_dynamic_path(
     const std::string& value,
-    const std::string& object_path,
-    const GuestLinkerNamespaceConfig& name_space) {
+    const std::string& object_path) {
     std::vector<std::string> result;
     if (value.empty()) return EngineResult<std::vector<std::string>>::success(std::move(result));
     const std::size_t slash = object_path.find_last_of('/');
@@ -487,12 +486,12 @@ private:
         }
         std::vector<std::string> own_rpath;
         if (!dynamic_info.runpath.empty()) {
-            auto expanded = expand_dynamic_path(dynamic_info.runpath, path, *current_namespace);
+            auto expanded = expand_dynamic_path(dynamic_info.runpath, path);
             if (!expanded.ok()) return EngineResult<std::size_t>::failure(
                 expanded.error.code, path + ": " + expanded.error.message);
             own_rpath = std::move(expanded.value);
         } else if (!dynamic_info.rpath.empty()) {
-            auto expanded = expand_dynamic_path(dynamic_info.rpath, path, *current_namespace);
+            auto expanded = expand_dynamic_path(dynamic_info.rpath, path);
             if (!expanded.ok()) return EngineResult<std::size_t>::failure(
                 expanded.error.code, path + ": " + expanded.error.message);
             own_rpath = std::move(expanded.value);
