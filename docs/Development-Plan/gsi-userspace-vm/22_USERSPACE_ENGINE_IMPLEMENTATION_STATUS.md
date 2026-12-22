@@ -466,3 +466,36 @@ Next linker implementation slice:
 - CI runs `50953067614` and `50953076004` were observed in progress with Debug and Release jobs. Do not mark this slice passed until both latest-head runs complete successfully.
 - Prior RPATH/RUNPATH implementation and tests passed Linux C++17 Debug/Release in runs `50950534393` and `50950575017`.
 - Android NDK, device execution, full Bionic linkerconfig/exported-library allowlists, and real GSI compatibility remain unverified.
+
+
+### 2026-12-22 — Explicit linker namespace library export allowlists
+
+- Extended `GuestLinkerNamespaceConfig` with
+  `linked_namespace_libraries`: a per-requester, per-target namespace map of
+  permitted library names. A namespace link without a matching non-empty
+  allowlist entry does not authorize loading libraries from that namespace.
+- Cross-namespace `DT_NEEDED` lookup now checks the requesting namespace's
+  explicit export list before searching the target namespace. Namespace-local
+  lookup remains unchanged.
+- SONAME reuse across a namespace boundary is also allowlist-gated.
+- Each loaded object records the filename, SONAME and dependency aliases by
+  which it is visible. Relocation symbol scopes include linked-namespace
+  objects only when at least one recorded name is explicitly exported to the
+  requester; this prevents namespace links from implicitly exposing every
+  loaded object in the target namespace.
+- Invalid policy targets, malformed library names and duplicate allowlist
+  entries are rejected during namespace initialization.
+- Added positive and negative graph tests: an explicitly exported vendor
+  library resolves and enters the requester-visible symbol scope; the same
+  dependency fails closed when the link has no export entry.
+- This is a bounded namespace export policy layer, not a complete Android
+  linkerconfig parser or full Bionic namespace implementation. Permitted paths,
+  isolated namespace semantics, APEX profiles and Android-version defaults
+  remain separate work.
+- Code commits: `3dc8da4559264351b1c7257a251abe0dfbf0ed00`,
+  `3717955b617df89bc000a459cea621e5662abad6`,
+  `190190ea1b9424c8824c2fb317c8911d9a6ed4ba`.
+- Test commit: `280aa3288d300d68571174ca12f8922f43b3dff7`.
+- Latest-head Linux C++17 Debug/Release CI is required before marking this
+  slice verified. Android NDK/device execution and real GSI compatibility are
+  not established by these native tests.
