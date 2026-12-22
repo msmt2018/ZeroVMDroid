@@ -265,3 +265,7 @@ permitted paths, isolated namespace behavior, or Android-version-specific defaul
 - `guest_process.cpp` forwards version hash and weak-version metadata through primary namespace scope, secondary interpreter/executable scope and external resolver fallback.
 - `engine_tests.cpp` covers hash mismatch and weak-version fallback.
 - CI for this change is pending; consult the verification record in `22_USERSPACE_ENGINE_IMPLEMENTATION_STATUS.md`.
+
+### Native linker dependency search update
+
+`userspace-engine/src/guest_object_graph.cpp` now resolves namespace-bounded ELF RPATH/RUNPATH directories during recursive `DT_NEEDED` loading. `$ORIGIN` and `${ORIGIN}` are supported; unknown tokens, empty components and directories outside configured namespace search roots fail closed. RUNPATH supersedes the same object's RPATH and is not inherited; RPATH is propagated to descendant dependency loads. Tests are in `userspace-engine/tests/engine_tests.cpp`. This remains a bounded model, not full Bionic linker behavior.
