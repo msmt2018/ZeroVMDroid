@@ -355,3 +355,15 @@ Verification boundary:
   because of the missing helper. The correction commit requires a new CI result.
 - Android NDK, device execution and real GSI linker compatibility remain
   unverified.
+
+
+### 2026-12-22 — Single-pass ELF version requirement extraction
+
+- Consolidated relocation-time `DT_VERNEED` lookup into one search per
+  versioned relocation. The same matched record now supplies version name,
+  SysV ELF version hash and `VER_FLG_WEAK`.
+- Missing version metadata remains a hard `InvalidArgument` failure. The
+  change does not weaken malformed-metadata handling or resolver error policy.
+- Committed as `954d10f744d3cfeca8fb82dc73a65d8d6cb9f936`.
+- CI for the preceding SysV hash correction was still queued/in progress at
+  the time of this update; this optimization also requires its own CI result.
