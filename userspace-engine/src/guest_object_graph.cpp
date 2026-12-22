@@ -146,7 +146,8 @@ bool namespace_allows_directory(
 
 EngineResult<std::vector<std::string>> expand_dynamic_path(
     const std::string& value,
-    const std::string& object_path) {
+    const std::string& object_path,
+    const GuestLinkerNamespaceConfig& name_space) {
     std::vector<std::string> result;
     if (value.empty()) return EngineResult<std::vector<std::string>>::success(std::move(result));
     const std::size_t slash = object_path.find_last_of('/');
@@ -182,6 +183,20 @@ EngineResult<std::vector<std::string>> expand_dynamic_path(
         if (!normalized.ok()) {
             return EngineResult<std::vector<std::string>>::failure(
                 normalized.error.code, normalized.error.message);
+        }
+        const std::vector<std::string>& permitted_roots =
+            name_space.permitted_paths.empty()
+                ? name_space.search_paths
+                : name_space.permitted_paths;
+        const bool permitted = std::any_of(
+            permitted_roots.begin(), permitted_roots.end(),
+            [&normalized](const std::string& root) {
+                return path_is_within_root(normalized.value, root);
+            });
+        if (!permitted) {
+            return EngineResult<std::vector<std::string>>::failure(
+                EngineErrorCode::InvalidArgument,
+                "expanded RPATH/RUNPATH directory is outside namespace permitted paths");
         }
         if (std::find(result.begin(), result.end(), normalized.value) == result.end()) {
             result.push_back(std::move(normalized.value));
@@ -503,12 +518,12 @@ private:
         }
         std::vector<std::string> own_rpath;
         if (!dynamic_info.runpath.empty()) {
-            auto expanded = expand_dynamic_path(dynamic_info.runpath, path);
+            auto expanded = expand_dynamic_path(dynamic_info.runpath, path, *current_namespace);
             if (!expanded.ok()) return EngineResult<std::size_t>::failure(
                 expanded.error.code, path + ": " + expanded.error.message);
             own_rpath = std::move(expanded.value);
         } else if (!dynamic_info.rpath.empty()) {
-            auto expanded = expand_dynamic_path(dynamic_info.rpath, path);
+            auto expanded = expand_dynamic_path(dynamic_info.rpath, path, *current_namespace);
             if (!expanded.ok()) return EngineResult<std::size_t>::failure(
                 expanded.error.code, path + ": " + expanded.error.message);
             own_rpath = std::move(expanded.value);
