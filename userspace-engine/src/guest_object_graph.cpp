@@ -111,11 +111,25 @@ bool path_is_within_root(const std::string& path, const std::string& root) {
         path.compare(0U, root.size(), root) == 0 && path[root.size()] == '/';
 }
 
-const std::vector<std::string>& namespace_permitted_paths(
+bool namespace_allows_directory(
+    const std::string& directory,
     const GuestLinkerNamespaceConfig& name_space) {
-    return name_space.permitted_paths.empty()
-        ? name_space.search_paths
-        : name_space.permitted_paths;
+    if (!name_space.isolated) return true;
+
+    for (const std::string& search_path : name_space.search_paths) {
+        std::string normalized_search_path = search_path;
+        while (normalized_search_path.size() > 1U &&
+               normalized_search_path.back() == '/') {
+            normalized_search_path.pop_back();
+        }
+        if (directory == normalized_search_path) return true;
+    }
+    return std::any_of(
+        name_space.permitted_paths.begin(),
+        name_space.permitted_paths.end(),
+        [&directory](const std::string& permitted_root) {
+            return path_is_within_root(directory, permitted_root);
+        });
 }
 
 EngineResult<std::vector<std::string>> expand_dynamic_path(
@@ -157,17 +171,6 @@ EngineResult<std::vector<std::string>> expand_dynamic_path(
         if (!normalized.ok()) {
             return EngineResult<std::vector<std::string>>::failure(
                 normalized.error.code, normalized.error.message);
-        }
-        const bool permitted = std::any_of(
-            namespace_permitted_paths(name_space).begin(),
-            namespace_permitted_paths(name_space).end(),
-            [&normalized](const std::string& root) {
-                return path_is_within_root(normalized.value, root);
-            });
-        if (!permitted) {
-            return EngineResult<std::vector<std::string>>::failure(
-                EngineErrorCode::InvalidArgument,
-                "expanded RPATH/RUNPATH directory is outside namespace permitted paths");
         }
         if (std::find(result.begin(), result.end(), normalized.value) == result.end()) {
             result.push_back(std::move(normalized.value));
@@ -360,6 +363,9 @@ private:
             }
         }
         for (const std::string& directory : directories) {
+            if (!namespace_allows_directory(directory, target_namespace)) {
+                continue;
+            }
             auto candidate = join_library_path(directory, dependency);
             if (!candidate.ok()) {
                 return EngineResult<DependencyFile>::failure(
