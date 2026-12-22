@@ -453,3 +453,16 @@ Next linker implementation slice:
 - Test commit: `65e1fed6607b24ce759418e028d96720b43e4463`.
 - CI run `50950534393` was observed running for the code commit before the test commit. The test commit requires its own CI result; do not mark this slice verified until the latest-head Debug and Release jobs complete.
 - Android NDK/device execution, Bionic linkerconfig semantics, exported-library allowlists, and real GSI compatibility remain unverified.
+
+
+### 2026-12-22 — RPATH inheritance and namespace-boundary hardening
+
+- Corrected dynamic-path token parsing so `$ORIGIN` and `${ORIGIN}` are accepted only as complete tokens followed by a path separator or the end of the component. Prefix lookalikes such as `$ORIGINsuffix` are rejected.
+- Preserved transitive RPATH inheritance within the same linker namespace. A child object's own RPATH remains ahead of inherited ancestor entries; RUNPATH remains direct-dependency-only.
+- Stopped inherited RPATH directories from crossing a namespace boundary when a dependency resolves in an explicitly linked namespace. This prevents a system namespace's RPATH from becoming an implicit search path inside vendor/APEX namespaces.
+- Added graph tests for transitive inherited RPATH, non-inherited RUNPATH, cross-namespace RPATH isolation, and malformed ORIGIN token rejection.
+- Code commit: `68052cae90d379d52e01c0b4a8993542bfcee5c8`.
+- Test commit: `36cfea28b6843efda57ce63979ec9eda04ca1424`.
+- CI runs `50953067614` and `50953076004` were observed in progress with Debug and Release jobs. Do not mark this slice passed until both latest-head runs complete successfully.
+- Prior RPATH/RUNPATH implementation and tests passed Linux C++17 Debug/Release in runs `50950534393` and `50950575017`.
+- Android NDK, device execution, full Bionic linkerconfig/exported-library allowlists, and real GSI compatibility remain unverified.
