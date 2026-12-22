@@ -820,7 +820,12 @@ int main() {
         {}
     });
     const auto version_match = linker.resolve_symbol(
-        versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC, "VER_1");
+        versioned_provider_scope,
+        "foo",
+        STB_GLOBAL,
+        STT_FUNC,
+        "VER_1",
+        elf_version_hash("VER_1"));
     assert(version_match.ok());
     assert(!linker.resolve_symbol(
         versioned_provider_scope,
