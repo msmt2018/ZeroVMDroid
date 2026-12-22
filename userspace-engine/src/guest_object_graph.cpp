@@ -130,9 +130,15 @@ EngineResult<std::vector<std::string>> expand_dynamic_path(
         }
         std::size_t token = entry.find("$");
         while (token != std::string::npos) {
-            if (entry.compare(token, 7U, "$ORIGIN") == 0) {
+            const bool origin_token =
+                entry.compare(token, 7U, "$ORIGIN") == 0 &&
+                (token + 7U == entry.size() || entry[token + 7U] == '/');
+            const bool braced_origin_token =
+                entry.compare(token, 9U, "\${ORIGIN}") == 0 &&
+                (token + 9U == entry.size() || entry[token + 9U] == '/');
+            if (origin_token) {
                 entry.replace(token, 7U, origin);
-            } else if (entry.compare(token, 9U, "\${ORIGIN}") == 0) {
+            } else if (braced_origin_token) {
                 entry.replace(token, 9U, origin);
             } else {
                 return EngineResult<std::vector<std::string>>::failure(
@@ -459,12 +465,16 @@ private:
                 return EngineResult<std::size_t>::failure(
                     dependency_file.error.code, dependency_file.error.message);
             }
+            const std::vector<std::string> child_namespace_inherited_rpath =
+                dependency_file.value.namespace_name == namespace_name
+                    ? child_inherited_rpath
+                    : std::vector<std::string>{};
             auto child = add_object(
                 dependency_file.value.path,
                 dependency_file.value.bytes,
                 depth + 1U,
                 dependency_file.value.namespace_name,
-                child_inherited_rpath);
+                child_namespace_inherited_rpath);
             if (!child.ok()) {
                 return child;
             }
