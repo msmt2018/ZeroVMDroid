@@ -111,6 +111,13 @@ bool path_is_within_root(const std::string& path, const std::string& root) {
         path.compare(0U, root.size(), root) == 0 && path[root.size()] == '/';
 }
 
+const std::vector<std::string>& namespace_permitted_paths(
+    const GuestLinkerNamespaceConfig& name_space) {
+    return name_space.permitted_paths.empty()
+        ? name_space.search_paths
+        : name_space.permitted_paths;
+}
+
 EngineResult<std::vector<std::string>> expand_dynamic_path(
     const std::string& value,
     const std::string& object_path,
@@ -152,14 +159,15 @@ EngineResult<std::vector<std::string>> expand_dynamic_path(
                 normalized.error.code, normalized.error.message);
         }
         const bool permitted = std::any_of(
-            name_space.search_paths.begin(), name_space.search_paths.end(),
+            namespace_permitted_paths(name_space).begin(),
+            namespace_permitted_paths(name_space).end(),
             [&normalized](const std::string& root) {
                 return path_is_within_root(normalized.value, root);
             });
         if (!permitted) {
             return EngineResult<std::vector<std::string>>::failure(
                 EngineErrorCode::InvalidArgument,
-                "expanded RPATH/RUNPATH directory is outside namespace search roots");
+                "expanded RPATH/RUNPATH directory is outside namespace permitted paths");
         }
         if (std::find(result.begin(), result.end(), normalized.value) == result.end()) {
             result.push_back(std::move(normalized.value));
@@ -273,7 +281,8 @@ private:
                         "Guest linker namespace names must be unique and search paths non-empty"};
             }
             if (item.search_paths.size() > 256U || item.linked_namespaces.size() > 64U ||
-                item.linked_namespace_libraries.size() > 64U) {
+                item.linked_namespace_libraries.size() > 64U ||
+                item.permitted_paths.size() > 256U) {
                 return {EngineErrorCode::ResourceExhausted,
                         "Guest linker namespace path or link count exceeds limit"};
             }
@@ -281,6 +290,12 @@ private:
                 if (!valid_absolute_path(path)) {
                     return {EngineErrorCode::InvalidArgument,
                             "Guest linker namespace search paths must be absolute and traversal-free"};
+                }
+            }
+            for (const std::string& path : item.permitted_paths) {
+                if (!valid_absolute_path(path)) {
+                    return {EngineErrorCode::InvalidArgument,
+                            "Guest linker namespace permitted paths must be absolute and traversal-free"};
                 }
             }
         }
