@@ -440,3 +440,16 @@ Next linker implementation slice:
 - Linked-namespace alias lookup follows the existing direct namespace-link
   visibility rule. Dedicated cross-namespace alias fixtures and full
   linkerconfig/exported-library allowlists remain pending.
+
+### 2026-12-22 — Namespace-bounded RPATH/RUNPATH dependency search
+
+- `GuestObjectGraphLoader` expands `$ORIGIN` and `${ORIGIN}` against the requesting ELF object's directory and feeds the resulting directories into actual `DT_NEEDED` file lookup.
+- Dynamic path entries must be absolute after token expansion. Empty colon-list components and unsupported `$` tokens are rejected.
+- Expanded paths are normalized component-by-component; attempts to escape the Guest root are rejected. A normalized dynamic directory must be equal to or below one of the requesting namespace's configured `search_paths`, which are currently the permitted roots.
+- `DT_RUNPATH` takes precedence over the same object's `DT_RPATH` and is used only for that object's direct dependencies. When RUNPATH is absent, the object's RPATH is searched before inherited ancestor RPATH entries and is propagated to descendants.
+- Dynamic directories are searched before the namespace's configured default search paths. Linked namespaces continue to use their own configured search paths; requester dynamic paths are not forwarded into linked namespaces.
+- Added synthetic graph tests for `$ORIGIN/../lib`, RUNPATH-over-RPATH precedence, unknown-token rejection and path escape rejection.
+- Code commit: `e718ddfa31844d59ecf59c796bb6d27c1e3b8eb8`.
+- Test commit: `65e1fed6607b24ce759418e028d96720b43e4463`.
+- CI run `50950534393` was observed running for the code commit before the test commit. The test commit requires its own CI result; do not mark this slice verified until the latest-head Debug and Release jobs complete.
+- Android NDK/device execution, Bionic linkerconfig semantics, exported-library allowlists, and real GSI compatibility remain unverified.
