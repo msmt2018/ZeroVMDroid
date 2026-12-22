@@ -367,3 +367,28 @@ Verification boundary:
 - Committed as `954d10f744d3cfeca8fb82dc73a65d8d6cb9f936`.
 - CI for the preceding SysV hash correction was still queued/in progress at
   the time of this update; this optimization also requires its own CI result.
+
+
+### 2026-12-22 — ELF SONAME, RPATH and RUNPATH metadata parsing
+
+- `GuestElfDynamicInfo` now retains the optional `DT_SONAME`, `DT_RPATH`
+  and `DT_RUNPATH` strings in addition to the existing `DT_NEEDED` list.
+- `GuestLinker::inspect()` resolves all four dynamic string-reference kinds
+  through the bounded `DT_STRTAB` reader. The string table must be mapped and
+  readable; every referenced string must terminate inside `DT_STRSZ`.
+- Duplicate SONAME/RPATH/RUNPATH tags are rejected. SONAME must be non-empty
+  and must not contain a slash. RPATH/RUNPATH are retained as raw colon-list
+  strings; expansion, precedence, origin resolution and permitted-path policy
+  are not implemented by this parser batch.
+- Added parser tests for SONAME, RPATH, RUNPATH, DT_NEEDED coexistence and an
+  out-of-range SONAME string offset.
+
+Verification boundary:
+
+- Run 50939263943 passed Linux Debug/Release and CTest for commit
+  `fca31454cb5a3c473394f3b4680eb856d85a50b0`.
+- Commits `954d10f744d3cfeca8fb82dc73a65d8d6cb9f936` and the metadata parser
+  commits are newer than that successful run. Their current-head CI must finish
+  before these changes are marked COMPILED or UNIT-TESTED.
+- Android NDK, device execution, SONAME alias resolution, RPATH/RUNPATH path
+  expansion and real GSI linker compatibility remain unverified.
