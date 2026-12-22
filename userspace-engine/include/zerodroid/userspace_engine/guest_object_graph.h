@@ -20,6 +20,8 @@ struct GuestLinkerNamespaceConfig final {
     std::map<std::string, std::vector<std::string>> linked_namespace_libraries;
     // Absolute roots allowed for expanded RPATH/RUNPATH directories. Empty uses search_paths.
     std::vector<std::string> permitted_paths;
+    // Enforce Bionic-style library path accessibility when true.
+    bool isolated{false};
 };
 
 struct GuestLoadedObject final {
