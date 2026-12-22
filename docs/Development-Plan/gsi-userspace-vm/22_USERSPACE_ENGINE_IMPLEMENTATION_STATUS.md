@@ -324,3 +324,19 @@ Verification:
 - Added tests for denied cross-namespace lookup, explicitly linked vendor lookup, explicitly linked APEX runtime lookup, and invalid namespace links.
 - This is a deliberately bounded namespace model, not yet full Bionic linkerconfig semantics. Namespace visibility is configured by the host profile; linkerconfig parsing, namespace exported-library allowlists, SONAME aliasing, permitted-path rules, isolated namespaces, and version-specific Android namespace profiles remain pending.
 - The previous CI run 50877941318 passed on commit `52ccc88688e7dfe32f1f2c8bdc3a3ec1d28d60c1`. The namespace implementation commits are newer and require their own CI result; do not treat them as verified until the corresponding workflow completes.
+
+
+### 2026-12-22 — ELF version hash and weak-version requirement propagation
+
+- Extended `GuestSymbolResolver` to carry the importing object's version name, ELF version hash and `VER_FLG_WEAK` state through GuestProcess scope resolution and the external resolver fallback.
+- `GuestLinker::relocate()` now extracts `vna_hash` and `vna_flags` from the matched `DT_VERNEED` entry for each versioned relocation.
+- Provider lookup now requires both the requested version name and exact `vd_hash == vna_hash` match. Version hash zero is compared as a real hash value rather than treated as an omitted constraint.
+- The version hash algorithm used by fixtures is the ELF SysV hash algorithm used by GNU symbol version metadata; it is distinct from the GNU hash-table DJB hash used for dynamic symbol lookup.
+- `VER_FLG_WEAK` now permits an unresolved versioned relocation to continue with the relocation addend, but only when lookup reports a missing symbol (`InvalidState`). Malformed provider metadata and other resolver errors remain fail-closed.
+- Tests now cover exact version hash mismatch and weak version requirement fallback. Versioned provider/consumer fixtures use calculated version hashes rather than arbitrary constants.
+
+Verification boundary:
+
+- Run 50911752683 passed Linux C++17 Debug and Release, including build and CTest, for commit `9c63721325039d541cb4b6bf0a21febd96b6e0ca`; this validates the preceding namespace scope type correction only.
+- Version-hash and weak-version changes are newer. Run 50937410747 was in progress at the last check and targets commit `92093ce60448f910462584766c0ef0eaf7fea529`; the later test commit must also receive CI.
+- Android NDK, device execution and real GSI linker compatibility remain unverified.
