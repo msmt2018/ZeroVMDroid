@@ -1054,7 +1054,7 @@ int main() {
         weak_version_name,
         sizeof(weak_version_name));
     MapGuestFileReader weak_version_reader({
-        {" /system/lib64/libdep.so", make_versioned_gnu_hash_aarch64_elf("VER_1")}
+        {"/system/lib64/libdep.so", make_versioned_gnu_hash_aarch64_elf("VER_1")}
     });
     auto weak_version_graph = graph_loader.load(
         "/system/bin/weak-version-root",
