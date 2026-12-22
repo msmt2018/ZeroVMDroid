@@ -31,6 +31,19 @@ bool multiply_overflow(
     return false;
 }
 
+std::uint32_t sysv_elf_hash(const std::string& name) noexcept {
+    std::uint32_t hash = 0U;
+    for (const unsigned char character : name) {
+        hash = (hash << 4U) + static_cast<std::uint32_t>(character);
+        const std::uint32_t high = hash & 0xf0000000U;
+        if (high != 0U) {
+            hash ^= high >> 24U;
+        }
+        hash &= ~high;
+    }
+    return hash;
+}
+
 bool add_signed(
     std::uint64_t base,
     std::int64_t addend,
@@ -1520,7 +1533,7 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
                 return EngineResult<std::optional<GuestResolvedSymbol>>::failure(
                     EngineErrorCode::InvalidArgument, "SysV hash table address overflows");
             }
-            const std::uint32_t hash = elf_hash(name);
+            const std::uint32_t hash = sysv_elf_hash(name);
             std::uint64_t bucket_offset = 0U;
             std::uint64_t bucket_address = 0U;
             if (multiply_overflow(hash % header[0], sizeof(std::uint32_t), bucket_offset) ||
