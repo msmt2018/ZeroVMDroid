@@ -253,6 +253,43 @@ std::vector<std::uint8_t> make_dependency_aarch64_elf(
     return image;
 }
 
+std::vector<std::uint8_t> make_dynamic_path_metadata_aarch64_elf() {
+    std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
+    const std::string strings =
+        std::string("\\0", 1U) + "libmetadata.so" + std::string("\\0", 1U) +
+        "$ORIGIN/../lib" + std::string("\\0", 1U) +
+        "$ORIGIN/vendor" + std::string("\\0", 1U);
+    const std::uint64_t soname_offset = 1U;
+    const std::uint64_t rpath_offset = soname_offset + 1U + 14U;
+    const std::uint64_t runpath_offset = rpath_offset + 1U + 14U;
+
+    Elf64_Phdr dynamic{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&dynamic, image.data() + dynamic_header_offset, sizeof(dynamic));
+    dynamic.p_filesz = 7U * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    std::memcpy(image.data() + dynamic_header_offset, &dynamic, sizeof(dynamic));
+
+    Elf64_Dyn entries[7]{};
+    entries[0].d_tag = DT_STRTAB;
+    entries[0].d_un.d_ptr = 0x1300U;
+    entries[1].d_tag = DT_STRSZ;
+    entries[1].d_un.d_val = strings.size();
+    entries[2].d_tag = DT_SONAME;
+    entries[2].d_un.d_val = soname_offset;
+    entries[3].d_tag = DT_RPATH;
+    entries[3].d_un.d_val = rpath_offset;
+    entries[4].d_tag = DT_RUNPATH;
+    entries[4].d_un.d_val = runpath_offset;
+    entries[5].d_tag = DT_NEEDED;
+    entries[5].d_un.d_val = soname_offset;
+    entries[6].d_tag = DT_NULL;
+    std::memcpy(image.data() + 0x200U, entries, sizeof(entries));
+    std::memcpy(image.data() + 0x1300U, strings.data(), strings.size());
+    return image;
+}
+
 std::vector<std::uint8_t> make_symbol_relocation_root_aarch64_elf() {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
     Elf64_Phdr dynamic{};
@@ -747,6 +784,33 @@ int main() {
     assert(gnu_hash_info.ok());
     assert(gnu_hash_info.value.gnu_hash == 0x1400U);
     assert(gnu_hash_info.value.symbol_count == 2U);
+
+    auto dynamic_path_image = relocation_loader.load(
+        make_dynamic_path_metadata_aarch64_elf(), address_space);
+    assert(dynamic_path_image.ok());
+    const auto dynamic_path_info = linker.inspect(dynamic_path_image.value);
+    assert(dynamic_path_info.ok());
+    assert(dynamic_path_info.value.soname == "libmetadata.so");
+    assert(dynamic_path_info.value.rpath == "$ORIGIN/../lib");
+    assert(dynamic_path_info.value.runpath == "$ORIGIN/vendor");
+    assert(dynamic_path_info.value.dependencies.size() == 1U);
+    assert(dynamic_path_info.value.dependencies[0].name == "libmetadata.so");
+
+    auto invalid_soname_image_bytes = make_dynamic_path_metadata_aarch64_elf();
+    Elf64_Dyn invalid_soname_entry{};
+    std::memcpy(
+        &invalid_soname_entry,
+        invalid_soname_image_bytes.data() + 0x200U + 2U * sizeof(Elf64_Dyn),
+        sizeof(invalid_soname_entry));
+    invalid_soname_entry.d_un.d_val = std::numeric_limits<std::uint64_t>::max();
+    std::memcpy(
+        invalid_soname_image_bytes.data() + 0x200U + 2U * sizeof(Elf64_Dyn),
+        &invalid_soname_entry,
+        sizeof(invalid_soname_entry));
+    auto invalid_soname_image = relocation_loader.load(
+        invalid_soname_image_bytes, address_space);
+    assert(invalid_soname_image.ok());
+    assert(!linker.inspect(invalid_soname_image.value).ok());
     std::vector<GuestLoadedObject> symbol_scope;
     symbol_scope.push_back(GuestLoadedObject{
         "/system/lib64/libsymbols.so",
