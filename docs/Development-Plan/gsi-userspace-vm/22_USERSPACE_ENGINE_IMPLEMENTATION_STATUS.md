@@ -340,3 +340,18 @@ Verification boundary:
 - Run 50911752683 passed Linux C++17 Debug and Release, including build and CTest, for commit `9c63721325039d541cb4b6bf0a21febd96b6e0ca`; this validates the preceding namespace scope type correction only.
 - Version-hash and weak-version changes are newer. Run 50937410747 was in progress at the last check and targets commit `92093ce60448f910462584766c0ef0eaf7fea529`; the later test commit must also receive CI.
 - Android NDK, device execution and real GSI linker compatibility remain unverified.
+
+
+### 2026-12-22 — SysV ELF hash lookup build correction
+
+- The first CI attempt for the version-hash batch exposed a compile error: the
+  provider SysV hash lookup called an undeclared `elf_hash()` helper.
+- Added a local, bounded SysV ELF hash implementation and changed the SysV
+  `DT_HASH` bucket lookup to call it. This is the ELF version hash algorithm,
+  not the GNU hash-table algorithm.
+- The correction is committed as
+  `fca31454cb5a3c473394f3b4680eb856d85a50b0`.
+- CI runs 50937422508 (Debug and Release) failed at compilation before tests
+  because of the missing helper. The correction commit requires a new CI result.
+- Android NDK, device execution and real GSI linker compatibility remain
+  unverified.
