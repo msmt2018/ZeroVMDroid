@@ -246,21 +246,25 @@ EngineError GuestProcess::exec(
                 const std::string& symbol_name,
                 std::uint8_t binding,
                 std::uint8_t type,
-                const std::string& version) -> EngineResult<GuestResolvedSymbol> {
+                const std::string& version,
+                std::uint32_t version_hash,
+                bool weak_version) -> EngineResult<GuestResolvedSymbol> {
+                static_cast<void>(weak_version);
                 auto resolved = linker_.resolve_symbol(
-                    primary_scope, symbol_name, binding, type, version);
+                    primary_scope, symbol_name, binding, type, version, version_hash);
                 if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
                     return resolved;
                 }
                 if (!secondary_scope.empty()) {
                     resolved = linker_.resolve_symbol(
-                        secondary_scope, symbol_name, binding, type, version);
+                        secondary_scope, symbol_name, binding, type, version, version_hash);
                     if (resolved.ok() || resolved.error.code != EngineErrorCode::InvalidState) {
                         return resolved;
                     }
                 }
                 if (resolver) {
-                    return resolver(symbol_name, binding, type, version);
+                    return resolver(
+                        symbol_name, binding, type, version, version_hash, weak_version);
                 }
                 return resolved;
             });
