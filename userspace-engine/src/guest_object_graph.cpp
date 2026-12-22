@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -131,6 +132,7 @@ private:
     GuestObjectGraph graph_;
     std::vector<GuestLinkerNamespaceConfig> namespace_configs_;
     std::map<std::pair<std::string, std::string>, std::size_t> object_indices_;
+    std::map<std::pair<std::string, std::string>, std::size_t> soname_indices_;
 
     const GuestLinkerNamespaceConfig* find_namespace(const std::string& name) const {
         const auto found = std::find_if(
@@ -179,6 +181,26 @@ private:
         }
         graph_.namespaces = namespace_configs_;
         return EngineError::success();
+    }
+
+    std::optional<std::size_t> find_visible_soname(
+        const std::string& soname,
+        const std::string& requester_namespace) const {
+        const GuestLinkerNamespaceConfig* requester = find_namespace(requester_namespace);
+        if (requester == nullptr) {
+            return std::nullopt;
+        }
+        const auto own = soname_indices_.find({requester_namespace, soname});
+        if (own != soname_indices_.end()) {
+            return own->second;
+        }
+        for (const std::string& linked_name : requester->linked_namespaces) {
+            const auto linked = soname_indices_.find({linked_name, soname});
+            if (linked != soname_indices_.end()) {
+                return linked->second;
+            }
+        }
+        return std::nullopt;
     }
 
     EngineResult<DependencyFile> read_from_namespace(
@@ -276,11 +298,26 @@ private:
         graph_.objects.push_back(GuestLoadedObject{
             path, std::move(loaded.value), std::move(dynamic.value), {}, namespace_name, {}
         });
+        const std::string& soname = graph_.objects[index].dynamic_info.soname;
+        if (!soname.empty()) {
+            const auto inserted = soname_indices_.emplace(
+                std::make_pair(namespace_name, soname), index);
+            if (!inserted.second && inserted.first->second != index) {
+                return EngineResult<std::size_t>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "duplicate Guest ELF SONAME in namespace " + namespace_name + ": " + soname);
+            }
+        }
         graph_.total_file_bytes += bytes.size();
 
         const std::vector<GuestElfDependency> dependencies =
             graph_.objects[index].dynamic_info.dependencies;
         for (const GuestElfDependency& dependency : dependencies) {
+            const auto soname_target = find_visible_soname(dependency.name, namespace_name);
+            if (soname_target.has_value()) {
+                graph_.objects[index].dependencies.push_back(*soname_target);
+                continue;
+            }
             auto dependency_file = read_dependency(dependency.name, namespace_name);
             if (!dependency_file.ok()) {
                 return EngineResult<std::size_t>::failure(
