@@ -1396,9 +1396,12 @@ int main() {
         {"nonisolated", {"/system/lib"}, {}, {}, {}, false}
     };
     GuestObjectGraphLoader nonisolated_loader(nonisolated_options);
-    assert(!nonisolated_loader.load(
+    const auto nonisolated_nested_graph = nonisolated_loader.load(
         "/system/bin/app", nested_search_root,
-        address_space, isolated_search_reader).ok());
+        address_space, isolated_search_reader);
+    assert(nonisolated_nested_graph.ok());
+    assert(nonisolated_nested_graph.value.objects[1].path ==
+           "/system/lib/nested/libnested.so");
     const auto denied_permitted_path_root = make_soname_graph_aarch64_elf(
         "app", {"libprivate.so"}, "/data/local/tmp");
     assert(!permitted_path_loader.load(
