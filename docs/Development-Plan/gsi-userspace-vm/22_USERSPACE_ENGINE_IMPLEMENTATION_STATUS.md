@@ -499,3 +499,28 @@ Next linker implementation slice:
 - Latest-head Linux C++17 Debug/Release CI is required before marking this
   slice verified. Android NDK/device execution and real GSI compatibility are
   not established by these native tests.
+
+
+### 2026-12-22 — Namespace export policy correction and permitted paths
+
+- CI exposed two legacy namespace-link fixtures that did not declare exported
+  libraries. Updated the vendor and APEX fixtures to explicitly export
+  `libdep.so`; missing export declarations remain intentionally fail-closed.
+- Added `GuestLinkerNamespaceConfig::permitted_paths`, separate from
+  `search_paths`. Expanded RPATH/RUNPATH directories are now checked against
+  permitted roots. When the field is empty, `search_paths` remains the
+  compatibility fallback for existing single-namespace configurations.
+- Added positive coverage for a dynamic directory under an explicitly
+  permitted root but outside the namespace's default search paths, and negative
+  coverage for a directory outside all permitted roots.
+- Commits: `f3bb69c2b3dc27cf741c5cb9b262d1c36b66570a`,
+  `09d6abf3b84c2b12e79b82a176092870f920b62f`,
+  `21c5749bfc2018456250d56ebbce727192178da9`,
+  `830cb600df4f72fd0034980933962b60add1087d`.
+- Earlier namespace export CI runs failed at the legacy vendor fixture
+  (`linked_vendor_graph.ok()`) because it lacked an explicit allowlist.
+  The fixture has been corrected; the current permitted-path and updated
+  namespace test commits require fresh Debug and Release CI results.
+- This remains a configuration model and bounded path-policy implementation,
+  not a parser for Android linkerconfig files or a complete implementation of
+  Bionic namespace flags, APEX namespace profiles, or isolated namespace rules.
