@@ -269,7 +269,7 @@ or complete `dlopen` pathname semantics.
 
 ### Native linker dependency search update
 
-`userspace-engine/src/guest_object_graph.cpp` resolves ELF RPATH/RUNPATH directories during recursive `DT_NEEDED` loading. `$ORIGIN` and `${ORIGIN}` are supported; unknown tokens, empty components and root-escaping paths fail closed. RUNPATH supersedes the same object's RPATH and is not inherited; RPATH is propagated to descendant dependency loads. For isolated namespaces, the resolved candidate's containing directory must exactly match a `search_paths` entry or be under `permitted_paths`; search paths do not grant subdirectory access. Non-isolated namespaces do not apply this path restriction. Tests are in `userspace-engine/tests/engine_tests.cpp`. This remains a bounded model, not full Bionic linker behavior.
+`userspace-engine/src/guest_object_graph.cpp` resolves ELF RPATH/RUNPATH directories during recursive `DT_NEEDED` loading. `$ORIGIN` and `${ORIGIN}` are supported; unknown tokens, empty components and root-escaping paths fail closed. RUNPATH supersedes the same object's RPATH and is not inherited; RPATH is propagated to descendant dependency loads. For isolated namespaces, the resolved candidate's containing directory must exactly match a `search_paths` entry or be under `permitted_paths`; search paths do not grant subdirectory access. Non-isolated namespaces retain permitted-root validation for expanded dynamic directories (falling back to `search_paths` when `permitted_paths` is empty); isolation additionally limits candidate directories to exact search paths or permitted subtrees. Tests are in `userspace-engine/tests/engine_tests.cpp`. This remains a bounded model, not full Bionic linker behavior.
 
 
 ### Native linker namespace export policy
