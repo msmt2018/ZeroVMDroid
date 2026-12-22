@@ -277,6 +277,9 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
     }
 #endif
     std::vector<std::uint64_t> needed_offsets;
+    std::optional<std::uint64_t> soname_offset;
+    std::optional<std::uint64_t> rpath_offset;
+    std::optional<std::uint64_t> runpath_offset;
     bool terminated = false;
     bool has_rel = false;
     bool has_rel_size = false;
@@ -322,6 +325,27 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                         "DT_NEEDED count exceeds limit");
                 }
                 needed_offsets.push_back(entry.d_un.d_val);
+                break;
+            case DT_SONAME:
+                if (soname_offset.has_value()) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument, "duplicate DT_SONAME entry");
+                }
+                soname_offset = entry.d_un.d_val;
+                break;
+            case DT_RPATH:
+                if (rpath_offset.has_value()) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument, "duplicate DT_RPATH entry");
+                }
+                rpath_offset = entry.d_un.d_val;
+                break;
+            case DT_RUNPATH:
+                if (runpath_offset.has_value()) {
+                    return EngineResult<GuestElfDynamicInfo>::failure(
+                        EngineErrorCode::InvalidArgument, "duplicate DT_RUNPATH entry");
+                }
+                runpath_offset = entry.d_un.d_val;
                 break;
             case DT_STRTAB: info.string_table = entry.d_un.d_ptr; break;
             case DT_STRSZ: info.string_table_size = entry.d_un.d_val; break;
@@ -402,15 +426,17 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
             "DT_REL, DT_RELR and Android packed relocations are not supported");
     }
 
-    if (!needed_offsets.empty()) {
+    if (!needed_offsets.empty() || soname_offset.has_value() ||
+        rpath_offset.has_value() || runpath_offset.has_value()) {
         if (info.string_table == 0U || info.string_table_size == 0U) {
             return EngineResult<GuestElfDynamicInfo>::failure(
                 EngineErrorCode::InvalidArgument,
-                "DT_NEEDED requires a valid DT_STRTAB");
+                "dynamic string references require a valid DT_STRTAB");
         }
         std::uint64_t string_address = 0U;
         if (!runtime_address(image, info.string_table, string_address) ||
-            !mapped_range(image, string_address, info.string_table_size)) {
+            !mapped_range(image, string_address, info.string_table_size) ||
+            !readable_range(image, string_address, info.string_table_size)) {
             return EngineResult<GuestElfDynamicInfo>::failure(
                 EngineErrorCode::InvalidArgument, "DT_STRTAB range is invalid");
         }
@@ -422,6 +448,34 @@ EngineResult<GuestElfDynamicInfo> GuestLinker::inspect(
                     EngineErrorCode::InvalidArgument, "invalid DT_NEEDED library name");
             }
             info.dependencies.push_back({std::move(name.value)});
+        }
+        if (soname_offset.has_value()) {
+            auto value = read_string(
+                image, string_address, info.string_table_size, *soname_offset);
+            if (!value.ok() || value.value.empty() ||
+                value.value.find('/') != std::string::npos) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    EngineErrorCode::InvalidArgument, "invalid DT_SONAME value");
+            }
+            info.soname = std::move(value.value);
+        }
+        if (rpath_offset.has_value()) {
+            auto value = read_string(
+                image, string_address, info.string_table_size, *rpath_offset);
+            if (!value.ok()) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    value.error.code, value.error.message);
+            }
+            info.rpath = std::move(value.value);
+        }
+        if (runpath_offset.has_value()) {
+            auto value = read_string(
+                image, string_address, info.string_table_size, *runpath_offset);
+            if (!value.ok()) {
+                return EngineResult<GuestElfDynamicInfo>::failure(
+                    value.error.code, value.error.message);
+            }
+            info.runpath = std::move(value.value);
         }
     }
 
