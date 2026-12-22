@@ -1345,6 +1345,31 @@ int main() {
     assert(rpath_graph.value.objects.size() == 2U);
     assert(rpath_graph.value.objects[1].path == "/system/lib/libchild.so");
 
+    GuestObjectGraphOptions permitted_path_options{};
+    permitted_path_options.default_namespace = "system";
+    permitted_path_options.namespaces = {
+        {"system", {"/system/lib64"}, {}, {}, {"/vendor/private"}}
+    };
+    GuestObjectGraphLoader permitted_path_loader(permitted_path_options);
+    const auto permitted_path_root = make_soname_graph_aarch64_elf(
+        "app", {"libprivate.so"}, "/vendor/private");
+    MapGuestFileReader permitted_path_reader({
+        {"/vendor/private/libprivate.so",
+         make_soname_graph_aarch64_elf("libprivate.so", {})}
+    });
+    const auto permitted_path_graph = permitted_path_loader.load(
+        "/system/bin/app", permitted_path_root,
+        address_space, permitted_path_reader);
+    assert(permitted_path_graph.ok());
+    assert(permitted_path_graph.value.objects[1].path ==
+           "/vendor/private/libprivate.so");
+
+    const auto denied_permitted_path_root = make_soname_graph_aarch64_elf(
+        "app", {"libprivate.so"}, "/data/local/tmp");
+    assert(!permitted_path_loader.load(
+        "/system/bin/app", denied_permitted_path_root,
+        address_space, permitted_path_reader).ok());
+
     GuestObjectGraphOptions runpath_options{};
     runpath_options.library_search_paths = {"/system/old", "/system/new", "/system/lib64"};
     GuestObjectGraphLoader runpath_loader(runpath_options);
