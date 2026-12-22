@@ -256,9 +256,9 @@ std::vector<std::uint8_t> make_dependency_aarch64_elf(
 std::vector<std::uint8_t> make_dynamic_path_metadata_aarch64_elf() {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
     const std::string strings =
-        std::string("\\0", 1U) + "libmetadata.so" + std::string("\\0", 1U) +
-        "$ORIGIN/../lib" + std::string("\\0", 1U) +
-        "$ORIGIN/vendor" + std::string("\\0", 1U);
+        std::string("\0", 1U) + "libmetadata.so" + std::string("\0", 1U) +
+        "$ORIGIN/../lib" + std::string("\0", 1U) +
+        "$ORIGIN/vendor" + std::string("\0", 1U);
     const std::uint64_t soname_offset = 1U;
     const std::uint64_t rpath_offset = soname_offset + 1U + 14U;
     const std::uint64_t runpath_offset = rpath_offset + 1U + 14U;
