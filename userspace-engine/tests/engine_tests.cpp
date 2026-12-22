@@ -823,6 +823,13 @@ int main() {
         versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC, "VER_1");
     assert(version_match.ok());
     assert(!linker.resolve_symbol(
+        versioned_provider_scope,
+        "foo",
+        STB_GLOBAL,
+        STT_FUNC,
+        "VER_1",
+        elf_version_hash("VER_1") ^ 1U).ok());
+    assert(!linker.resolve_symbol(
         versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC, "VER_2").ok());
     assert(linker.resolve_symbol(
         versioned_provider_scope, "foo", STB_GLOBAL, STT_FUNC).ok());
@@ -1028,6 +1035,53 @@ int main() {
     assert(!linker.relocate(
         mismatched_version_graph.value.objects[0].image,
         mismatched_version_resolver).ok());
+
+    auto weak_version_root = make_versioned_symbol_relocation_root_aarch64_elf();
+    Elf64_Vernaux weak_version_requirement{};
+    std::memcpy(
+        &weak_version_requirement,
+        weak_version_root.data() + 0x1720U + sizeof(Elf64_Verneed),
+        sizeof(weak_version_requirement));
+    weak_version_requirement.vna_flags = VER_FLG_WEAK;
+    weak_version_requirement.vna_hash = elf_version_hash("VER_2");
+    std::memcpy(
+        weak_version_root.data() + 0x1720U + sizeof(Elf64_Verneed),
+        &weak_version_requirement,
+        sizeof(weak_version_requirement));
+    const char weak_version_name[] = "VER_2";
+    std::memcpy(
+        weak_version_root.data() + 0x1300U + 15U,
+        weak_version_name,
+        sizeof(weak_version_name));
+    MapGuestFileReader weak_version_reader({
+        {" /system/lib64/libdep.so", make_versioned_gnu_hash_aarch64_elf("VER_1")}
+    });
+    auto weak_version_graph = graph_loader.load(
+        "/system/bin/weak-version-root",
+        weak_version_root,
+        address_space,
+        weak_version_reader);
+    assert(weak_version_graph.ok());
+    const GuestSymbolResolver weak_version_resolver =
+        [&linker, &weak_version_graph](
+            const std::string& symbol_name,
+            std::uint8_t binding,
+            std::uint8_t type,
+            const std::string& version,
+            std::uint32_t version_hash,
+            bool weak_version) {
+            static_cast<void>(weak_version);
+            return linker.resolve_symbol(
+                weak_version_graph.value.objects,
+                symbol_name,
+                binding,
+                type,
+                version,
+                version_hash);
+        };
+    assert(linker.relocate(
+        weak_version_graph.value.objects[0].image,
+        weak_version_resolver).ok());
 
     auto malformed_requirement_bytes =
         make_versioned_symbol_relocation_root_aarch64_elf();
