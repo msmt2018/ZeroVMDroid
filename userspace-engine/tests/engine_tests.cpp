@@ -1348,7 +1348,7 @@ int main() {
     GuestObjectGraphOptions permitted_path_options{};
     permitted_path_options.default_namespace = "system";
     permitted_path_options.namespaces = {
-        {"system", {"/system/lib64"}, {}, {}, {"/vendor/private"}}
+        {"system", {"/system/lib64"}, {}, {}, {"/vendor/private"}, true}
     };
     GuestObjectGraphLoader permitted_path_loader(permitted_path_options);
     const auto permitted_path_root = make_soname_graph_aarch64_elf(
@@ -1364,6 +1364,43 @@ int main() {
     assert(permitted_path_graph.value.objects[1].path ==
            "/vendor/private/libprivate.so");
 
+    assert(permitted_path_graph.value.objects[1].path ==
+           "/vendor/private/libprivate.so");
+
+    GuestObjectGraphOptions isolated_search_options{};
+    isolated_search_options.default_namespace = "isolated";
+    isolated_search_options.namespaces = {
+        {"isolated", {"/system/lib"}, {}, {}, {}, true}
+    };
+    GuestObjectGraphLoader isolated_search_loader(isolated_search_options);
+    MapGuestFileReader isolated_search_reader({
+        {"/system/lib/libdirect.so",
+         make_soname_graph_aarch64_elf("libdirect.so", {})},
+        {"/system/lib/nested/libnested.so",
+         make_soname_graph_aarch64_elf("libnested.so", {})}
+    });
+    const auto direct_search_root = make_soname_graph_aarch64_elf(
+        "app", {"libdirect.so"});
+    assert(isolated_search_loader.load(
+        "/system/bin/app", direct_search_root,
+        address_space, isolated_search_reader).ok());
+    const auto nested_search_root = make_soname_graph_aarch64_elf(
+        "app", {"libnested.so"}, "/system/lib/nested");
+    assert(!isolated_search_loader.load(
+        "/system/bin/app", nested_search_root,
+        address_space, isolated_search_reader).ok());
+
+    GuestObjectGraphOptions nonisolated_options{};
+    nonisolated_options.default_namespace = "nonisolated";
+    nonisolated_options.namespaces = {
+        {"nonisolated", {"/system/lib"}, {}, {}, {}, false}
+    };
+    GuestObjectGraphLoader nonisolated_loader(nonisolated_options);
+    const auto nonisolated_nested_root = make_soname_graph_aarch64_elf(
+        "app", {"libnested.so"}, "/system/lib/nested");
+    assert(nonisolated_loader.load(
+        "/system/bin/app", nonisolated_nested_root,
+        address_space, isolated_search_reader).ok());
     const auto denied_permitted_path_root = make_soname_graph_aarch64_elf(
         "app", {"libprivate.so"}, "/data/local/tmp");
     assert(!permitted_path_loader.load(
