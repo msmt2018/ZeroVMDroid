@@ -422,3 +422,21 @@ Next linker implementation slice:
    to direct dependencies, and inherited RPATH is propagated down dependency
    traversal. Resolve $ORIGIN against the requesting object's directory and
    constrain every expanded path to the configured namespace permitted roots.
+
+### 2026-12-22 — SONAME alias behavior tests
+
+- Added synthetic graph fixtures with independently configurable SONAME and
+  DT_NEEDED entries.
+- Added a graph test proving that after `libdep.so` is loaded, a later
+  `DT_NEEDED: libalias.so` reuses that object's `DT_SONAME: libalias.so`
+  without opening or mapping a second file.
+- Added a duplicate-SONAME test proving that two distinct objects registering
+  the same SONAME in one namespace cause graph construction to fail.
+- The previous SONAME implementation commit
+  `94886a368dd4a933b2d1e2f201e06048d14ff8fc` passed Linux C++17 Debug and
+  Release CI, including CTest, in run `50946553439`.
+- The new tests are committed separately and require a new CI run. They are
+  SOURCE-WRITTEN only until that run completes.
+- Linked-namespace alias lookup follows the existing direct namespace-link
+  visibility rule. Dedicated cross-namespace alias fixtures and full
+  linkerconfig/exported-library allowlists remain pending.
