@@ -548,3 +548,10 @@ Next linker implementation slice:
 RPATH/RUNPATH entries are normalized and used as candidate search directories; they are not rejected merely because the directory itself is outside an isolated namespace. The resulting candidate path is checked before file access. This mirrors the distinction in Bionic between search directories and the isolated namespace's library-path accessibility check. This implementation does not yet implement every Bionic linker namespace feature (for example anonymous namespace behavior, ASan path overrides, and full `dlopen` pathname semantics).
 
 Tests cover exact search-path access, permitted subdirectory access, rejection of an unpermitted subdirectory, and unrestricted path checking for a non-isolated namespace.
+
+
+### 2026-12-22 — Non-isolated namespace nested RPATH test correction
+
+- The Debug CTest failure in run `51012415614` was an incorrect test expectation, not a linker implementation failure. The fixture configured `/system/lib` as the fallback permitted root and then expected `/system/lib/nested` to be rejected, even though the path is a descendant of that permitted root.
+- Updated the non-isolated namespace case to assert successful resolution of `/system/lib/nested/libnested.so`. The isolated namespace case continues to reject that same nested directory unless it is explicitly listed under `permitted_paths`.
+- The correction is committed as `b0bca30bbe6b1fbc77c716ae1c212527063d68a0`. A fresh Debug/Release CI run is required; the commit is not yet verified.
