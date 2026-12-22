@@ -18,6 +18,8 @@ struct GuestLinkerNamespaceConfig final {
     std::vector<std::string> linked_namespaces;
     // Per-target namespace export allowlists. Missing or empty entries deny access.
     std::map<std::string, std::vector<std::string>> linked_namespace_libraries;
+    // Absolute roots allowed for expanded RPATH/RUNPATH directories. Empty uses search_paths.
+    std::vector<std::string> permitted_paths;
 };
 
 struct GuestLoadedObject final {
