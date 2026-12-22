@@ -111,6 +111,18 @@ bool path_is_within_root(const std::string& path, const std::string& root) {
         path.compare(0U, root.size(), root) == 0 && path[root.size()] == '/';
 }
 
+bool namespace_allows_dynamic_directory(
+    const std::string& directory,
+    const GuestLinkerNamespaceConfig& name_space) {
+    const std::vector<std::string>& roots = name_space.permitted_paths.empty()
+        ? name_space.search_paths
+        : name_space.permitted_paths;
+    return std::any_of(roots.begin(), roots.end(),
+        [&directory](const std::string& root) {
+            return path_is_within_root(directory, root);
+        });
+}
+
 bool namespace_allows_directory(
     const std::string& directory,
     const GuestLinkerNamespaceConfig& name_space) {
@@ -361,7 +373,12 @@ private:
                 directories.push_back(directory);
             }
         }
-        for (const std::string& directory : directories) {
+        for (std::size_t index = 0U; index < directories.size(); ++index) {
+            const std::string& directory = directories[index];
+            if (index < dynamic_directories.size() &&
+                !namespace_allows_dynamic_directory(directory, target_namespace)) {
+                continue;
+            }
             if (!namespace_allows_directory(directory, target_namespace)) {
                 continue;
             }
