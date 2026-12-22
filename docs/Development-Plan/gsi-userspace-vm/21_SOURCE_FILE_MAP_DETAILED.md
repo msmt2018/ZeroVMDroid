@@ -269,3 +269,10 @@ permitted paths, isolated namespace behavior, or Android-version-specific defaul
 ### Native linker dependency search update
 
 `userspace-engine/src/guest_object_graph.cpp` now resolves namespace-bounded ELF RPATH/RUNPATH directories during recursive `DT_NEEDED` loading. `$ORIGIN` and `${ORIGIN}` are supported; unknown tokens, empty components and directories outside configured namespace search roots fail closed. RUNPATH supersedes the same object's RPATH and is not inherited; RPATH is propagated to descendant dependency loads. Tests are in `userspace-engine/tests/engine_tests.cpp`. This remains a bounded model, not full Bionic linker behavior.
+
+
+### Native linker namespace export policy
+
+- `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h`: `GuestLinkerNamespaceConfig::linked_namespace_libraries` defines per-link exported library names; `GuestLoadedObject::namespace_visible_names` records filename, SONAME and dependency aliases used for visibility checks.
+- `userspace-engine/src/guest_object_graph.cpp`: validates namespace export policies, gates cross-namespace dependency and SONAME lookup, and filters relocation symbol scopes by explicit exported names.
+- `userspace-engine/tests/engine_tests.cpp`: positive explicit-export and negative missing-export namespace graph tests.
