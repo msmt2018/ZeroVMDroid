@@ -276,3 +276,10 @@ permitted paths, isolated namespace behavior, or Android-version-specific defaul
 - `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h`: `GuestLinkerNamespaceConfig::linked_namespace_libraries` defines per-link exported library names; `GuestLoadedObject::namespace_visible_names` records filename, SONAME and dependency aliases used for visibility checks.
 - `userspace-engine/src/guest_object_graph.cpp`: validates namespace export policies, gates cross-namespace dependency and SONAME lookup, and filters relocation symbol scopes by explicit exported names.
 - `userspace-engine/tests/engine_tests.cpp`: positive explicit-export and negative missing-export namespace graph tests.
+
+
+### Namespace export and permitted-path policy
+
+- `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h`: `GuestLinkerNamespaceConfig::linked_namespace_libraries` defines per-link exported library names; `permitted_paths` defines roots for expanded RPATH/RUNPATH directories, falling back to `search_paths` when empty.
+- `userspace-engine/src/guest_object_graph.cpp`: namespace export allowlists gate cross-namespace dependency/SONAME visibility; expanded dynamic paths are validated against permitted roots.
+- `userspace-engine/tests/engine_tests.cpp`: covers explicit vendor/APEX exports, denied unexported dependencies, permitted dynamic paths outside default search paths, and denied paths outside permitted roots.
