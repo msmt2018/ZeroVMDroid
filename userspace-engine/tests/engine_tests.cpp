@@ -1353,6 +1353,58 @@ int main() {
     assert(runpath_graph.ok());
     assert(runpath_graph.value.objects[1].path == "/system/new/libchoice.so");
 
+    const auto inherited_rpath_root = make_soname_graph_aarch64_elf(
+        "app", {"libchild.so"}, "$ORIGIN/../lib");
+    MapGuestFileReader inherited_rpath_reader({
+        {"/system/lib/libchild.so",
+         make_soname_graph_aarch64_elf("libchild.so", {"libgrandchild.so"})},
+        {"/system/lib/libgrandchild.so",
+         make_soname_graph_aarch64_elf("libgrandchild.so", {})}
+    });
+    const auto inherited_rpath_graph = rpath_loader.load(
+        "/system/bin/app", inherited_rpath_root, address_space, inherited_rpath_reader);
+    assert(inherited_rpath_graph.ok());
+    assert(inherited_rpath_graph.value.objects.size() == 3U);
+    assert(inherited_rpath_graph.value.objects[2].path ==
+           "/system/lib/libgrandchild.so");
+
+    const auto non_inherited_runpath_root = make_soname_graph_aarch64_elf(
+        "app", {"libchild.so"}, {}, "/system/lib");
+    MapGuestFileReader non_inherited_runpath_reader({
+        {"/system/lib/libchild.so",
+         make_soname_graph_aarch64_elf("libchild.so", {"libgrandchild.so"})},
+        {"/system/lib/libgrandchild.so",
+         make_soname_graph_aarch64_elf("libgrandchild.so", {})}
+    });
+    assert(!runpath_loader.load(
+        "/system/bin/app", non_inherited_runpath_root,
+        address_space, non_inherited_runpath_reader).ok());
+
+    GuestObjectGraphOptions linked_rpath_options{};
+    linked_rpath_options.default_namespace = "system";
+    linked_rpath_options.namespaces = {
+        {"system", {"/system/lib", "/system/lib64"}, {"vendor"}},
+        {"vendor", {"/vendor/lib"}, {}}
+    };
+    GuestObjectGraphLoader linked_rpath_loader(linked_rpath_options);
+    const auto linked_rpath_root = make_soname_graph_aarch64_elf(
+        "app", {"libvendor-child.so"}, "/system/lib");
+    MapGuestFileReader linked_rpath_reader({
+        {"/vendor/lib/libvendor-child.so",
+         make_soname_graph_aarch64_elf("libvendor-child.so", {"libsystem-grandchild.so"})},
+        {"/system/lib/libsystem-grandchild.so",
+         make_soname_graph_aarch64_elf("libsystem-grandchild.so", {})}
+    });
+    assert(!linked_rpath_loader.load(
+        "/system/bin/app", linked_rpath_root,
+        address_space, linked_rpath_reader).ok());
+
+    const auto malformed_origin_token_root = make_soname_graph_aarch64_elf(
+        "app", {"libchild.so"}, "$ORIGINsuffix");
+    assert(!rpath_loader.load(
+        "/system/bin/app", malformed_origin_token_root,
+        address_space, rpath_reader).ok());
+
     const auto invalid_token_root = make_soname_graph_aarch64_elf(
         "app", {"libchild.so"}, "$LIB/private");
     assert(!rpath_loader.load(
