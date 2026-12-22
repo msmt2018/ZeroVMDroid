@@ -531,13 +531,7 @@ private:
         for (std::size_t requester_index = 0U;
              requester_index < graph_.objects.size(); ++requester_index) {
             GuestLoadedObject& requester = graph_.objects[requester_index];
-            std::set<std::string> visible_namespaces;
-            visible_namespaces.insert(requester.namespace_name);
             const GuestLinkerNamespaceConfig* config = find_namespace(requester.namespace_name);
-            if (config != nullptr) {
-                visible_namespaces.insert(
-                    config->linked_namespaces.begin(), config->linked_namespaces.end());
-            }
             std::vector<std::size_t> scope;
             scope.reserve(graph_.objects.size());
             if (requester_index != graph_.root_index) {
