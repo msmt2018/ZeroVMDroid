@@ -293,13 +293,27 @@ std::vector<std::uint8_t> make_dynamic_path_metadata_aarch64_elf() {
 
 std::vector<std::uint8_t> make_soname_graph_aarch64_elf(
     const std::string& soname,
-    const std::vector<std::string>& needed) {
+    const std::vector<std::string>& needed,
+    const std::string& rpath = {},
+    const std::string& runpath = {}) {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
     std::string strings(1U, '\0');
     std::uint64_t soname_offset = 0U;
     if (!soname.empty()) {
         soname_offset = strings.size();
         strings.append(soname);
+        strings.push_back('\0');
+    }
+    std::uint64_t rpath_offset = 0U;
+    if (!rpath.empty()) {
+        rpath_offset = strings.size();
+        strings.append(rpath);
+        strings.push_back('\0');
+    }
+    std::uint64_t runpath_offset = 0U;
+    if (!runpath.empty()) {
+        runpath_offset = strings.size();
+        strings.append(runpath);
         strings.push_back('\0');
     }
     std::vector<std::uint64_t> needed_offsets;
@@ -311,7 +325,10 @@ std::vector<std::uint8_t> make_soname_graph_aarch64_elf(
     }
 
     const std::size_t soname_entry_count = soname.empty() ? 0U : 1U;
-    const std::size_t entry_count = 3U + soname_entry_count + needed.size() + 1U;
+    const std::size_t path_entry_count = (rpath.empty() ? 0U : 1U) +
+        (runpath.empty() ? 0U : 1U);
+    const std::size_t entry_count =
+        3U + soname_entry_count + path_entry_count + needed.size() + 1U;
     Elf64_Phdr dynamic{};
     const std::size_t dynamic_header_offset =
         sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
@@ -329,6 +346,14 @@ std::vector<std::uint8_t> make_soname_graph_aarch64_elf(
     if (!soname.empty()) {
         entries[index].d_tag = DT_SONAME;
         entries[index++].d_un.d_val = soname_offset;
+    }
+    if (!rpath.empty()) {
+        entries[index].d_tag = DT_RPATH;
+        entries[index++].d_un.d_val = rpath_offset;
+    }
+    if (!runpath.empty()) {
+        entries[index].d_tag = DT_RUNPATH;
+        entries[index++].d_un.d_val = runpath_offset;
     }
     for (const std::uint64_t offset : needed_offsets) {
         entries[index].d_tag = DT_NEEDED;
@@ -1299,6 +1324,43 @@ int main() {
     assert(object_graph.value.root_index == 0U);
     assert(object_graph.value.objects[0].dependencies.size() == 1U);
     assert(object_graph.value.objects[1].path == "/system/lib64/libdep.so");
+
+    GuestObjectGraphOptions rpath_options{};
+    rpath_options.library_search_paths = {"/system/lib", "/system/lib64"};
+    GuestObjectGraphLoader rpath_loader(rpath_options);
+    const auto rpath_root = make_soname_graph_aarch64_elf(
+        "app", {"libchild.so"}, "$ORIGIN/../lib");
+    MapGuestFileReader rpath_reader({
+        {"/system/lib/libchild.so", make_soname_graph_aarch64_elf("libchild.so", {})}
+    });
+    const auto rpath_graph = rpath_loader.load(
+        "/system/bin/app", rpath_root, address_space, rpath_reader);
+    assert(rpath_graph.ok());
+    assert(rpath_graph.value.objects.size() == 2U);
+    assert(rpath_graph.value.objects[1].path == "/system/lib/libchild.so");
+
+    GuestObjectGraphOptions runpath_options{};
+    runpath_options.library_search_paths = {"/system/old", "/system/new", "/system/lib64"};
+    GuestObjectGraphLoader runpath_loader(runpath_options);
+    const auto runpath_root = make_soname_graph_aarch64_elf(
+        "app", {"libchoice.so"}, "/system/old", "/system/new");
+    MapGuestFileReader runpath_reader({
+        {"/system/old/libchoice.so", make_soname_graph_aarch64_elf("libchoice.so", {})},
+        {"/system/new/libchoice.so", make_soname_graph_aarch64_elf("libchoice.so", {})}
+    });
+    const auto runpath_graph = runpath_loader.load(
+        "/system/bin/app", runpath_root, address_space, runpath_reader);
+    assert(runpath_graph.ok());
+    assert(runpath_graph.value.objects[1].path == "/system/new/libchoice.so");
+
+    const auto invalid_token_root = make_soname_graph_aarch64_elf(
+        "app", {"libchild.so"}, "$LIB/private");
+    assert(!rpath_loader.load(
+        "/system/bin/app", invalid_token_root, address_space, rpath_reader).ok());
+    const auto escaping_root = make_soname_graph_aarch64_elf(
+        "app", {"libchild.so"}, "$ORIGIN/../../outside");
+    assert(!rpath_loader.load(
+        "/system/bin/app", escaping_root, address_space, rpath_reader).ok());
 
     MapGuestFileReader cyclic_graph_reader({
         {"/system/lib64/libdep.so", make_dependency_aarch64_elf("libdep.so")}
