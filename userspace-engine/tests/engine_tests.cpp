@@ -10,6 +10,7 @@
 #include "zerodroid/userspace_engine/syscall_dispatcher.h"
 
 #include <cassert>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <elf.h>
@@ -789,6 +790,10 @@ int main() {
         make_dynamic_path_metadata_aarch64_elf(), address_space);
     assert(dynamic_path_image.ok());
     const auto dynamic_path_info = linker.inspect(dynamic_path_image.value);
+    if (!dynamic_path_info.ok()) {
+        std::fprintf(stderr, "dynamic path metadata inspect failed: %s\\n",
+                     dynamic_path_info.error.message.c_str());
+    }
     assert(dynamic_path_info.ok());
     assert(dynamic_path_info.value.soname == "libmetadata.so");
     assert(dynamic_path_info.value.rpath == "$ORIGIN/../lib");
