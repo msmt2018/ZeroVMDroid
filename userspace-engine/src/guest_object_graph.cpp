@@ -242,6 +242,19 @@ private:
         return found == namespace_configs_.end() ? nullptr : &*found;
     }
 
+    bool namespace_exports_library(
+        const GuestLinkerNamespaceConfig& requester,
+        const std::string& target_namespace,
+        const std::string& library_name) const {
+        if (std::find(requester.linked_namespaces.begin(),
+                      requester.linked_namespaces.end(), target_namespace) ==
+            requester.linked_namespaces.end()) return false;
+        const auto policy = requester.linked_namespace_libraries.find(target_namespace);
+        return policy != requester.linked_namespace_libraries.end() &&
+            std::find(policy->second.begin(), policy->second.end(), library_name) !=
+                policy->second.end();
+    }
+
     EngineError initialize_namespaces() {
         namespace_configs_ = options_.namespaces;
         if (namespace_configs_.empty()) {
@@ -259,7 +272,8 @@ private:
                 return {EngineErrorCode::InvalidArgument,
                         "Guest linker namespace names must be unique and search paths non-empty"};
             }
-            if (item.search_paths.size() > 256U || item.linked_namespaces.size() > 64U) {
+            if (item.search_paths.size() > 256U || item.linked_namespaces.size() > 64U ||
+                item.linked_namespace_libraries.size() > 64U) {
                 return {EngineErrorCode::ResourceExhausted,
                         "Guest linker namespace path or link count exceeds limit"};
             }
@@ -280,6 +294,23 @@ private:
                 }
             }
         }
+        for (const GuestLinkerNamespaceConfig& item : namespace_configs_) {
+            for (const auto& policy : item.linked_namespace_libraries) {
+                if (std::find(item.linked_namespaces.begin(), item.linked_namespaces.end(),
+                              policy.first) == item.linked_namespaces.end() ||
+                    find_namespace(policy.first) == nullptr || policy.second.size() > 1024U) {
+                    return {EngineErrorCode::InvalidArgument,
+                            "namespace export policy must target a linked namespace and stay bounded"};
+                }
+                std::set<std::string> unique_libraries;
+                for (const std::string& library : policy.second) {
+                    if (!valid_dependency_name(library) || !unique_libraries.insert(library).second) {
+                        return {EngineErrorCode::InvalidArgument,
+                                "namespace exported library names must be valid and unique"};
+                    }
+                }
+            }
+        }
         graph_.namespaces = namespace_configs_;
         return EngineError::success();
     }
@@ -296,10 +327,9 @@ private:
             return own->second;
         }
         for (const std::string& linked_name : requester->linked_namespaces) {
+            if (!namespace_exports_library(*requester, linked_name, soname)) continue;
             const auto linked = soname_indices_.find({linked_name, soname});
-            if (linked != soname_indices_.end()) {
-                return linked->second;
-            }
+            if (linked != soname_indices_.end()) return linked->second;
         }
         return std::nullopt;
     }
@@ -356,6 +386,7 @@ private:
             return own;
         }
         for (const std::string& linked_name : requester->linked_namespaces) {
+            if (!namespace_exports_library(*requester, linked_name, name)) continue;
             const GuestLinkerNamespaceConfig* linked = find_namespace(linked_name);
             if (linked == nullptr) {
                 return EngineResult<DependencyFile>::failure(
@@ -406,9 +437,16 @@ private:
         const std::size_t index = graph_.objects.size();
         object_indices_.emplace(key, index);
         graph_.objects.push_back(GuestLoadedObject{
-            path, std::move(loaded.value), std::move(dynamic.value), {}, namespace_name, {}
+            path, std::move(loaded.value), std::move(dynamic.value), {}, namespace_name, {}, {}
         });
+        const std::size_t file_name_separator = path.find_last_of('/');
+        const std::string file_name = path.substr(
+            file_name_separator == std::string::npos ? 0U : file_name_separator + 1U);
+        if (!file_name.empty()) graph_.objects[index].namespace_visible_names.push_back(file_name);
         const std::string& soname = graph_.objects[index].dynamic_info.soname;
+        if (!soname.empty() && soname != file_name) {
+            graph_.objects[index].namespace_visible_names.push_back(soname);
+        }
         if (!soname.empty()) {
             const auto inserted = soname_indices_.emplace(
                 std::make_pair(namespace_name, soname), index);
@@ -457,6 +495,9 @@ private:
             const auto soname_target = find_visible_soname(dependency.name, namespace_name);
             if (soname_target.has_value()) {
                 graph_.objects[index].dependencies.push_back(*soname_target);
+                auto& visible_names = graph_.objects[*soname_target].namespace_visible_names;
+                if (std::find(visible_names.begin(), visible_names.end(), dependency.name) ==
+                    visible_names.end()) visible_names.push_back(dependency.name);
                 continue;
             }
             auto dependency_file = read_dependency(
@@ -479,6 +520,9 @@ private:
                 return child;
             }
             graph_.objects[index].dependencies.push_back(child.value);
+            auto& visible_names = graph_.objects[child.value].namespace_visible_names;
+            if (std::find(visible_names.begin(), visible_names.end(), dependency.name) ==
+                visible_names.end()) visible_names.push_back(dependency.name);
         }
         return EngineResult<std::size_t>::success(index);
     }
@@ -503,10 +547,20 @@ private:
                 if (candidate == graph_.root_index || candidate == requester_index) {
                     continue;
                 }
-                if (visible_namespaces.find(graph_.objects[candidate].namespace_name) !=
-                    visible_namespaces.end()) {
+                const GuestLoadedObject& candidate_object = graph_.objects[candidate];
+                if (candidate_object.namespace_name == requester.namespace_name) {
                     scope.push_back(candidate);
+                    continue;
                 }
+                if (config == nullptr) continue;
+                const bool exported = std::any_of(
+                    candidate_object.namespace_visible_names.begin(),
+                    candidate_object.namespace_visible_names.end(),
+                    [&](const std::string& library) {
+                        return namespace_exports_library(
+                            *config, candidate_object.namespace_name, library);
+                    });
+                if (exported) scope.push_back(candidate);
             }
             if (requester_index == graph_.root_index) {
                 scope.insert(scope.begin(), graph_.root_index);
