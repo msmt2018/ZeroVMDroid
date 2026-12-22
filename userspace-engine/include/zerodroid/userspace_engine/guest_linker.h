@@ -33,6 +33,9 @@ struct GuestElfVersionRequirement final {
 
 struct GuestElfDynamicInfo final {
     std::vector<GuestElfDependency> dependencies;
+    std::string soname;
+    std::string rpath;
+    std::string runpath;
     std::uint64_t string_table{0U};
     std::uint64_t string_table_size{0U};
     std::uint64_t symbol_table{0U};
