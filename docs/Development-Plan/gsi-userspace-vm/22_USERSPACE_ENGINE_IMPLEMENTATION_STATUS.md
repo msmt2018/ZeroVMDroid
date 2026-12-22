@@ -524,3 +524,18 @@ Next linker implementation slice:
 - This remains a configuration model and bounded path-policy implementation,
   not a parser for Android linkerconfig files or a complete implementation of
   Bionic namespace flags, APEX namespace profiles, or isolated namespace rules.
+
+
+### 2026-12-22 — Cross-namespace SONAME alias authorization tests
+
+- Added a vendor fixture where the file is opened by the dependency filename
+  `libdep.so` but advertises `DT_SONAME: libvendor-api.so`.
+- The requester can reuse the loaded object for a second dependency only when
+  both the physical dependency name and SONAME alias are present in its
+  linked-namespace export allowlist.
+- Added a negative case where the physical name is exported but the SONAME
+  alias is not; graph construction must fail closed instead of reusing the
+  object through an unauthorized alias.
+- Test commit: `99938547e29d13a5b82d2223e102595a3d1620ff`.
+- Latest CI status must be refreshed against this commit before the namespace
+  export and permitted-path slices are marked verified.
