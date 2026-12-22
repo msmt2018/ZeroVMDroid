@@ -1108,6 +1108,9 @@ int main() {
 
     GuestObjectGraphOptions linked_vendor_options = isolated_namespace_options;
     linked_vendor_options.namespaces[0].linked_namespaces = {"vendor"};
+    linked_vendor_options.namespaces[0].linked_namespace_libraries = {
+        {"vendor", {"libdep.so"}}
+    };
     GuestObjectGraphLoader linked_vendor_loader(linked_vendor_options);
     auto linked_vendor_graph = linked_vendor_loader.load(
         "/system/bin/namespace-root",
@@ -1121,6 +1124,9 @@ int main() {
 
     GuestObjectGraphOptions apex_namespace_options = isolated_namespace_options;
     apex_namespace_options.namespaces[0].linked_namespaces = {"apex"};
+    apex_namespace_options.namespaces[0].linked_namespace_libraries = {
+        {"apex", {"libdep.so"}}
+    };
     GuestObjectGraphLoader apex_namespace_loader(apex_namespace_options);
     auto apex_namespace_graph = apex_namespace_loader.load(
         "/system/bin/namespace-root",
