@@ -102,7 +102,8 @@ public:
         const std::string& name,
         std::uint8_t requested_binding,
         std::uint8_t requested_type,
-        const std::string& requested_version = {}) const;
+        const std::string& requested_version = {},
+        std::uint32_t requested_version_hash = 0U) const;
 
 private:
     GuestLinkerOptions options_;
