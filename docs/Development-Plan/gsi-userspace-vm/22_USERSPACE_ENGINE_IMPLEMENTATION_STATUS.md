@@ -539,3 +539,12 @@ Next linker implementation slice:
 - Test commit: `99938547e29d13a5b82d2223e102595a3d1620ff`.
 - Latest CI status must be refreshed against this commit before the namespace
   export and permitted-path slices are marked verified.
+
+
+## Bionic-style isolated namespace path policy
+
+`GuestLinkerNamespaceConfig::isolated` models the Bionic namespace isolation switch. It defaults to `false` for compatibility with existing configurations. When enabled, a dependency candidate is accessible only when its containing directory exactly matches one of `search_paths`, or is equal to/descended from one of `permitted_paths`. `search_paths` do not implicitly grant access to their subdirectories. An empty `permitted_paths` therefore grants no additional subdirectory access.
+
+RPATH/RUNPATH entries are normalized and used as candidate search directories; they are not rejected merely because the directory itself is outside an isolated namespace. The resulting candidate path is checked before file access. This mirrors the distinction in Bionic between search directories and the isolated namespace's library-path accessibility check. This implementation does not yet implement every Bionic linker namespace feature (for example anonymous namespace behavior, ASan path overrides, and full `dlopen` pathname semantics).
+
+Tests cover exact search-path access, permitted subdirectory access, rejection of an unpermitted subdirectory, and unrestricted path checking for a non-isolated namespace.
