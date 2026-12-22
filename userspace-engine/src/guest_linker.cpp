@@ -1070,6 +1070,8 @@ EngineError GuestLinker::relocate(
                     }
                 } else {
                     std::string required_version;
+                    std::uint32_t required_version_hash = 0U;
+                    bool weak_version_requirement = false;
                     if (!info.symbol_version_indices.empty()) {
                         const std::uint16_t raw_version =
                             info.symbol_version_indices[static_cast<std::size_t>(symbol_index)];
@@ -1088,28 +1090,9 @@ EngineError GuestLinker::relocate(
                                         "relocation references an unresolved ELF symbol version"};
                             }
                             required_version = requirement->name;
-                        }
-                    }
-                    std::uint32_t required_version_hash = 0U;
-                    bool weak_version_requirement = false;
-                    if (!info.symbol_version_indices.empty()) {
-                        const std::uint16_t raw_version =
-                            info.symbol_version_indices[static_cast<std::size_t>(symbol_index)];
-                        const std::uint16_t version_index =
-                            static_cast<std::uint16_t>(raw_version & 0x7fffU);
-                        if (version_index > 1U) {
-                            const auto requirement = std::find_if(
-                                info.version_requirements.begin(),
-                                info.version_requirements.end(),
-                                [version_index](
-                                    const GuestElfVersionRequirement& candidate_version) {
-                                    return candidate_version.index == version_index;
-                                });
-                            if (requirement != info.version_requirements.end()) {
-                                required_version_hash = requirement->hash;
-                                weak_version_requirement =
-                                    (requirement->flags & VER_FLG_WEAK) != 0U;
-                            }
+                            required_version_hash = requirement->hash;
+                            weak_version_requirement =
+                                (requirement->flags & VER_FLG_WEAK) != 0U;
                         }
                     }
                     auto resolved = resolver(
