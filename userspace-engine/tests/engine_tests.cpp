@@ -1399,6 +1399,41 @@ int main() {
         "/system/bin/app", linked_rpath_root,
         address_space, linked_rpath_reader).ok());
 
+    GuestObjectGraphOptions exported_namespace_options{};
+    exported_namespace_options.default_namespace = "system";
+    exported_namespace_options.namespaces = {
+        {"system", {"/system/lib"}, {"vendor"},
+         {{"vendor", {"libvendor-api.so"}}}},
+        {"vendor", {"/vendor/lib"}, {}}
+    };
+    GuestObjectGraphLoader exported_namespace_loader(exported_namespace_options);
+    const auto exported_namespace_root = make_soname_graph_aarch64_elf(
+        "app", {"libvendor-api.so"});
+    MapGuestFileReader exported_namespace_reader({
+        {"/vendor/lib/libvendor-api.so",
+         make_soname_graph_aarch64_elf("libvendor-api.so", {})}
+    });
+    const auto exported_namespace_graph = exported_namespace_loader.load(
+        "/system/bin/app", exported_namespace_root,
+        address_space, exported_namespace_reader);
+    assert(exported_namespace_graph.ok());
+    assert(exported_namespace_graph.value.objects.size() == 2U);
+    assert(std::find(
+        exported_namespace_graph.value.objects[0].visible_object_indices.begin(),
+        exported_namespace_graph.value.objects[0].visible_object_indices.end(),
+        1U) != exported_namespace_graph.value.objects[0].visible_object_indices.end());
+
+    GuestObjectGraphOptions denied_namespace_options{};
+    denied_namespace_options.default_namespace = "system";
+    denied_namespace_options.namespaces = {
+        {"system", {"/system/lib"}, {"vendor"}},
+        {"vendor", {"/vendor/lib"}, {}}
+    };
+    GuestObjectGraphLoader denied_namespace_loader(denied_namespace_options);
+    assert(!denied_namespace_loader.load(
+        "/system/bin/app", exported_namespace_root,
+        address_space, exported_namespace_reader).ok());
+
     const auto malformed_origin_token_root = make_soname_graph_aarch64_elf(
         "app", {"libchild.so"}, "$ORIGINsuffix");
     assert(!rpath_loader.load(
