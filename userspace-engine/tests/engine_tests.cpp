@@ -24,6 +24,20 @@ using namespace zerodroid::userspace;
 
 namespace {
 
+std::uint32_t elf_version_hash(const std::string& value) {
+    std::uint32_t hash = 0U;
+    for (const char raw_character : value) {
+        const auto character = static_cast<unsigned char>(raw_character);
+        hash = (hash << 4U) + character;
+        const std::uint32_t high = hash & 0xF0000000U;
+        if (high != 0U) {
+            hash ^= high >> 24U;
+        }
+        hash &= ~high;
+    }
+    return hash;
+}
+
 std::vector<std::uint8_t> make_minimal_aarch64_elf() {
     std::vector<std::uint8_t> image(sizeof(Elf64_Ehdr) + sizeof(Elf64_Phdr), 0U);
     Elf64_Ehdr header{};
@@ -166,7 +180,7 @@ std::vector<std::uint8_t> make_versioned_gnu_hash_aarch64_elf(
     definition.vd_version = VER_DEF_CURRENT;
     definition.vd_ndx = 2U;
     definition.vd_cnt = 1U;
-    definition.vd_hash = 0x12345678U;
+    definition.vd_hash = elf_version_hash(version_name);
     definition.vd_aux = sizeof(Elf64_Verdef);
     std::memcpy(image.data() + 0x1720U, &definition, sizeof(definition));
 
@@ -325,7 +339,7 @@ std::vector<std::uint8_t> make_versioned_symbol_relocation_root_aarch64_elf() {
     std::memcpy(image.data() + 0x1720U, &requirement, sizeof(requirement));
 
     Elf64_Vernaux auxiliary{};
-    auxiliary.vna_hash = 0x12345678U;
+    auxiliary.vna_hash = elf_version_hash("VER_1");
     auxiliary.vna_other = 2U;
     auxiliary.vna_name = 15U;
     std::memcpy(
@@ -955,9 +969,17 @@ int main() {
             const std::string& symbol_name,
             std::uint8_t binding,
             std::uint8_t type,
-            const std::string& version) {
+            const std::string& version,
+            std::uint32_t version_hash,
+            bool weak_version) {
+            static_cast<void>(weak_version);
             return linker.resolve_symbol(
-                cross_object_graph.value.objects, symbol_name, binding, type, version);
+                cross_object_graph.value.objects,
+                symbol_name,
+                binding,
+                type,
+                version,
+                version_hash);
         };
     assert(linker.relocate(
         cross_object_graph.value.objects[0].image,
@@ -991,13 +1013,17 @@ int main() {
             const std::string& symbol_name,
             std::uint8_t binding,
             std::uint8_t type,
-            const std::string& version) {
+            const std::string& version,
+            std::uint32_t version_hash,
+            bool weak_version) {
+            static_cast<void>(weak_version);
             return linker.resolve_symbol(
                 mismatched_version_graph.value.objects,
                 symbol_name,
                 binding,
                 type,
-                version);
+                version,
+                version_hash);
         };
     assert(!linker.relocate(
         mismatched_version_graph.value.objects[0].image,
