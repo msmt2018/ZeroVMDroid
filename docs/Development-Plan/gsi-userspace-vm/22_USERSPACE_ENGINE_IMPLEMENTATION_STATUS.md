@@ -392,3 +392,33 @@ Verification boundary:
   before these changes are marked COMPILED or UNIT-TESTED.
 - Android NDK, device execution, SONAME alias resolution, RPATH/RUNPATH path
   expansion and real GSI linker compatibility remain unverified.
+
+### 2026-12-22 — Current-head CI verification and dynamic-path parser gate
+
+- Run `50943872305` completed successfully for commit
+  `39f504a24e9db9e328f2e2d3af42fb13921becdc`.
+- Both `Native CMake / C++17 (Debug)` and
+  `Native CMake / C++17 (Release)` completed Configure, Build and Test
+  successfully. This includes the SONAME/RPATH/RUNPATH metadata parser fixture
+  and its out-of-range SONAME string-offset rejection case.
+- The diagnostic added for the previously failing dynamic-path fixture did
+  not need to report a failure: the current-head Debug and Release CTest
+  executions both passed.
+- This is Linux CI evidence only. It does not validate Android NDK compilation,
+  Android runtime behavior, Bionic compatibility, GSI import, Guest ARM64
+  instruction execution or Guest boot.
+
+Next linker implementation slice:
+
+1. Add namespace-scoped SONAME aliases to the dependency graph. A SONAME alias
+   must never be visible outside the requesting namespace and its explicitly
+   linked namespaces.
+2. Reject ambiguous duplicate SONAME registrations within one namespace
+   rather than selecting an arbitrary object.
+3. Add tests for alias reuse, namespace visibility denial, linked-namespace
+   alias visibility and duplicate SONAME handling.
+4. Implement RPATH/RUNPATH search only after SONAME identity is stable. Preserve
+   ELF precedence: RUNPATH supersedes the same object's RPATH, RUNPATH applies
+   to direct dependencies, and inherited RPATH is propagated down dependency
+   traversal. Resolve $ORIGIN against the requesting object's directory and
+   constrain every expanded path to the configured namespace permitted roots.
