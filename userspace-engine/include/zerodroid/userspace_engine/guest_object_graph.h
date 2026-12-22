@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,8 @@ struct GuestLinkerNamespaceConfig final {
     std::string name;
     std::vector<std::string> search_paths;
     std::vector<std::string> linked_namespaces;
+    // Per-target namespace export allowlists. Missing or empty entries deny access.
+    std::map<std::string, std::vector<std::string>> linked_namespace_libraries;
 };
 
 struct GuestLoadedObject final {
@@ -24,6 +27,8 @@ struct GuestLoadedObject final {
     std::vector<std::size_t> dependencies;
     std::string namespace_name;
     std::vector<std::size_t> visible_object_indices;
+    // DT_NEEDED names through which this object is reachable from linked namespaces.
+    std::vector<std::string> namespace_visible_names;
 };
 
 struct GuestObjectGraph final {
