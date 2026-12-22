@@ -1223,7 +1223,8 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
     const std::string& name,
     std::uint8_t requested_binding,
     std::uint8_t requested_type,
-    const std::string& requested_version) const {
+    const std::string& requested_version,
+    std::uint32_t requested_version_hash) const {
     std::vector<const GuestLoadedObject*> references;
     references.reserve(scope.size());
     for (const GuestLoadedObject& object : scope) {
@@ -1246,19 +1247,6 @@ EngineResult<GuestResolvedSymbol> GuestLinker::resolve_symbol(
         return EngineResult<GuestResolvedSymbol>::failure(
             EngineErrorCode::InvalidArgument, "symbol lookup name is empty or contains NUL");
     }
-    const auto elf_hash = [](const std::string& value) {
-        std::uint32_t hash = 0U;
-        for (const char raw_character : value) {
-            const auto character = static_cast<unsigned char>(raw_character);
-            hash = (hash << 4U) + character;
-            const std::uint32_t high = hash & 0xF0000000U;
-            if (high != 0U) {
-                hash ^= high >> 24U;
-            }
-            hash &= ~high;
-        }
-        return hash;
-    };
     const auto gnu_hash = [](const std::string& value) {
         std::uint32_t hash = 5381U;
         for (const char raw_character : value) {
