@@ -1454,6 +1454,38 @@ int main() {
         exported_namespace_graph.value.objects[0].visible_object_indices.end(),
         1U) != exported_namespace_graph.value.objects[0].visible_object_indices.end());
 
+    GuestObjectGraphOptions exported_soname_options{};
+    exported_soname_options.default_namespace = "system";
+    exported_soname_options.namespaces = {
+        {"system", {"/system/lib"}, {"vendor"},
+         {{"vendor", {"libdep.so", "libvendor-api.so"}}}},
+        {"vendor", {"/vendor/lib"}, {}}
+    };
+    GuestObjectGraphLoader exported_soname_loader(exported_soname_options);
+    const auto exported_soname_root = make_soname_graph_aarch64_elf(
+        "app", {"libdep.so", "libvendor-api.so"});
+    MapGuestFileReader exported_soname_reader({
+        {"/vendor/lib/libdep.so",
+         make_soname_graph_aarch64_elf("libvendor-api.so", {})}
+    });
+    const auto exported_soname_graph = exported_soname_loader.load(
+        "/system/bin/app", exported_soname_root,
+        address_space, exported_soname_reader);
+    assert(exported_soname_graph.ok());
+    assert(exported_soname_graph.value.objects.size() == 2U);
+    assert(exported_soname_graph.value.objects[0].dependencies.size() == 2U);
+    assert(exported_soname_graph.value.objects[0].dependencies[0] == 1U);
+    assert(exported_soname_graph.value.objects[0].dependencies[1] == 1U);
+
+    GuestObjectGraphOptions denied_soname_options = exported_soname_options;
+    denied_soname_options.namespaces[0].linked_namespace_libraries["vendor"] = {
+        "libdep.so"
+    };
+    GuestObjectGraphLoader denied_soname_loader(denied_soname_options);
+    assert(!denied_soname_loader.load(
+        "/system/bin/app", exported_soname_root,
+        address_space, exported_soname_reader).ok());
+
     GuestObjectGraphOptions denied_namespace_options{};
     denied_namespace_options.default_namespace = "system";
     denied_namespace_options.namespaces = {
