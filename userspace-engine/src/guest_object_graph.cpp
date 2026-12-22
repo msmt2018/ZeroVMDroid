@@ -69,6 +69,101 @@ EngineResult<std::string> join_library_path(
     return EngineResult<std::string>::success(std::move(path));
 }
 
+
+EngineResult<std::string> normalize_absolute_directory(const std::string& path) {
+    if (path.empty() || path.front() != '/' || path.size() > 4096U ||
+        path.find('\0') != std::string::npos) {
+        return EngineResult<std::string>::failure(
+            EngineErrorCode::InvalidArgument, "dynamic library path must be absolute");
+    }
+    std::vector<std::string> components;
+    std::size_t begin = 1U;
+    while (begin <= path.size()) {
+        const std::size_t separator = path.find('/', begin);
+        const std::size_t end = separator == std::string::npos ? path.size() : separator;
+        const std::string component = path.substr(begin, end - begin);
+        if (!component.empty() && component != ".") {
+            if (component == "..") {
+                if (components.empty()) {
+                    return EngineResult<std::string>::failure(
+                        EngineErrorCode::InvalidArgument, "dynamic library path escapes Guest root");
+                }
+                components.pop_back();
+            } else {
+                components.push_back(component);
+            }
+        }
+        if (separator == std::string::npos) break;
+        begin = separator + 1U;
+    }
+    std::string normalized = "/";
+    for (std::size_t index = 0U; index < components.size(); ++index) {
+        if (index != 0U) normalized.push_back('/');
+        normalized.append(components[index]);
+    }
+    return EngineResult<std::string>::success(std::move(normalized));
+}
+
+bool path_is_within_root(const std::string& path, const std::string& root) {
+    if (path == root) return true;
+    if (root == "/") return !path.empty() && path.front() == '/';
+    return path.size() > root.size() &&
+        path.compare(0U, root.size(), root) == 0 && path[root.size()] == '/';
+}
+
+EngineResult<std::vector<std::string>> expand_dynamic_path(
+    const std::string& value,
+    const std::string& object_path,
+    const GuestLinkerNamespaceConfig& name_space) {
+    std::vector<std::string> result;
+    if (value.empty()) return EngineResult<std::vector<std::string>>::success(std::move(result));
+    const std::size_t slash = object_path.find_last_of('/');
+    const std::string origin = object_path.substr(0U, slash == 0U ? 1U : slash);
+    std::size_t begin = 0U;
+    while (begin <= value.size()) {
+        const std::size_t separator = value.find(':', begin);
+        const std::size_t end = separator == std::string::npos ? value.size() : separator;
+        std::string entry = value.substr(begin, end - begin);
+        if (entry.empty()) {
+            return EngineResult<std::vector<std::string>>::failure(
+                EngineErrorCode::InvalidArgument, "empty RPATH/RUNPATH component is not permitted");
+        }
+        std::size_t token = entry.find("$");
+        while (token != std::string::npos) {
+            if (entry.compare(token, 7U, "$ORIGIN") == 0) {
+                entry.replace(token, 7U, origin);
+            } else if (entry.compare(token, 9U, "\${ORIGIN}") == 0) {
+                entry.replace(token, 9U, origin);
+            } else {
+                return EngineResult<std::vector<std::string>>::failure(
+                    EngineErrorCode::InvalidArgument, "unsupported RPATH/RUNPATH token");
+            }
+            token = entry.find("$", token + origin.size());
+        }
+        auto normalized = normalize_absolute_directory(entry);
+        if (!normalized.ok()) {
+            return EngineResult<std::vector<std::string>>::failure(
+                normalized.error.code, normalized.error.message);
+        }
+        const bool permitted = std::any_of(
+            name_space.search_paths.begin(), name_space.search_paths.end(),
+            [&normalized](const std::string& root) {
+                return path_is_within_root(normalized.value, root);
+            });
+        if (!permitted) {
+            return EngineResult<std::vector<std::string>>::failure(
+                EngineErrorCode::InvalidArgument,
+                "expanded RPATH/RUNPATH directory is outside namespace search roots");
+        }
+        if (std::find(result.begin(), result.end(), normalized.value) == result.end()) {
+            result.push_back(std::move(normalized.value));
+        }
+        if (separator == std::string::npos) break;
+        begin = separator + 1U;
+    }
+    return EngineResult<std::vector<std::string>>::success(std::move(result));
+}
+
 class GraphBuild final {
 public:
     GraphBuild(
@@ -108,7 +203,7 @@ public:
                 EngineErrorCode::InvalidArgument, "default Guest linker namespace is not configured");
         }
 
-        auto root = add_object(root_path, root_image, 0U, options_.default_namespace);
+        auto root = add_object(root_path, root_image, 0U, options_.default_namespace, {});
         if (!root.ok()) {
             return EngineResult<GuestObjectGraph>::failure(root.error.code, root.error.message);
         }
@@ -205,8 +300,15 @@ private:
 
     EngineResult<DependencyFile> read_from_namespace(
         const std::string& dependency,
-        const GuestLinkerNamespaceConfig& target_namespace) const {
+        const GuestLinkerNamespaceConfig& target_namespace,
+        const std::vector<std::string>& dynamic_directories = {}) const {
+        std::vector<std::string> directories = dynamic_directories;
         for (const std::string& directory : target_namespace.search_paths) {
+            if (std::find(directories.begin(), directories.end(), directory) == directories.end()) {
+                directories.push_back(directory);
+            }
+        }
+        for (const std::string& directory : directories) {
             auto candidate = join_library_path(directory, dependency);
             if (!candidate.ok()) {
                 return EngineResult<DependencyFile>::failure(
@@ -231,7 +333,8 @@ private:
 
     EngineResult<DependencyFile> read_dependency(
         const std::string& name,
-        const std::string& requester_namespace) const {
+        const std::string& requester_namespace,
+        const std::vector<std::string>& dynamic_directories) const {
         if (!valid_dependency_name(name)) {
             return EngineResult<DependencyFile>::failure(
                 EngineErrorCode::InvalidArgument,
@@ -242,7 +345,7 @@ private:
             return EngineResult<DependencyFile>::failure(
                 EngineErrorCode::InvalidState, "requesting Guest linker namespace is missing");
         }
-        auto own = read_from_namespace(name, *requester);
+        auto own = read_from_namespace(name, *requester, dynamic_directories);
         if (own.ok()) {
             return own;
         }
@@ -266,7 +369,8 @@ private:
         const std::string& path,
         const std::vector<std::uint8_t>& bytes,
         std::size_t depth,
-        const std::string& namespace_name) {
+        const std::string& namespace_name,
+        const std::vector<std::string>& inherited_rpath) {
         const auto key = std::make_pair(namespace_name, path);
         const auto existing = object_indices_.find(key);
         if (existing != object_indices_.end()) {
@@ -310,15 +414,47 @@ private:
         }
         graph_.total_file_bytes += bytes.size();
 
-        const std::vector<GuestElfDependency> dependencies =
-            graph_.objects[index].dynamic_info.dependencies;
+        const GuestElfDynamicInfo& dynamic_info = graph_.objects[index].dynamic_info;
+        const GuestLinkerNamespaceConfig* current_namespace = find_namespace(namespace_name);
+        if (current_namespace == nullptr) {
+            return EngineResult<std::size_t>::failure(
+                EngineErrorCode::InvalidState, "loaded object namespace disappeared");
+        }
+        std::vector<std::string> own_rpath;
+        if (!dynamic_info.runpath.empty()) {
+            auto expanded = expand_dynamic_path(dynamic_info.runpath, path, *current_namespace);
+            if (!expanded.ok()) return EngineResult<std::size_t>::failure(
+                expanded.error.code, path + ": " + expanded.error.message);
+            own_rpath = std::move(expanded.value);
+        } else if (!dynamic_info.rpath.empty()) {
+            auto expanded = expand_dynamic_path(dynamic_info.rpath, path, *current_namespace);
+            if (!expanded.ok()) return EngineResult<std::size_t>::failure(
+                expanded.error.code, path + ": " + expanded.error.message);
+            own_rpath = std::move(expanded.value);
+        }
+        std::vector<std::string> dynamic_directories = own_rpath;
+        if (dynamic_info.runpath.empty()) {
+            for (const std::string& inherited : inherited_rpath) {
+                if (std::find(dynamic_directories.begin(), dynamic_directories.end(), inherited) ==
+                    dynamic_directories.end()) dynamic_directories.push_back(inherited);
+            }
+        }
+        std::vector<std::string> child_inherited_rpath = inherited_rpath;
+        if (dynamic_info.runpath.empty()) {
+            for (const std::string& own : own_rpath) {
+                if (std::find(child_inherited_rpath.begin(), child_inherited_rpath.end(), own) ==
+                    child_inherited_rpath.end()) child_inherited_rpath.push_back(own);
+            }
+        }
+        const std::vector<GuestElfDependency> dependencies = dynamic_info.dependencies;
         for (const GuestElfDependency& dependency : dependencies) {
             const auto soname_target = find_visible_soname(dependency.name, namespace_name);
             if (soname_target.has_value()) {
                 graph_.objects[index].dependencies.push_back(*soname_target);
                 continue;
             }
-            auto dependency_file = read_dependency(dependency.name, namespace_name);
+            auto dependency_file = read_dependency(
+                dependency.name, namespace_name, dynamic_directories);
             if (!dependency_file.ok()) {
                 return EngineResult<std::size_t>::failure(
                     dependency_file.error.code, dependency_file.error.message);
@@ -327,7 +463,8 @@ private:
                 dependency_file.value.path,
                 dependency_file.value.bytes,
                 depth + 1U,
-                dependency_file.value.namespace_name);
+                dependency_file.value.namespace_name,
+                child_inherited_rpath);
             if (!child.ok()) {
                 return child;
             }
