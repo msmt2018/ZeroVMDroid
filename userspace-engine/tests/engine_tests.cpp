@@ -291,6 +291,56 @@ std::vector<std::uint8_t> make_dynamic_path_metadata_aarch64_elf() {
     return image;
 }
 
+std::vector<std::uint8_t> make_soname_graph_aarch64_elf(
+    const std::string& soname,
+    const std::vector<std::string>& needed) {
+    std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
+    std::string strings(1U, '\0');
+    std::uint64_t soname_offset = 0U;
+    if (!soname.empty()) {
+        soname_offset = strings.size();
+        strings.append(soname);
+        strings.push_back('\0');
+    }
+    std::vector<std::uint64_t> needed_offsets;
+    needed_offsets.reserve(needed.size());
+    for (const std::string& name : needed) {
+        needed_offsets.push_back(strings.size());
+        strings.append(name);
+        strings.push_back('\0');
+    }
+
+    const std::size_t soname_entry_count = soname.empty() ? 0U : 1U;
+    const std::size_t entry_count = 3U + soname_entry_count + needed.size() + 1U;
+    Elf64_Phdr dynamic{};
+    const std::size_t dynamic_header_offset =
+        sizeof(Elf64_Ehdr) + 2U * sizeof(Elf64_Phdr);
+    std::memcpy(&dynamic, image.data() + dynamic_header_offset, sizeof(dynamic));
+    dynamic.p_filesz = entry_count * sizeof(Elf64_Dyn);
+    dynamic.p_memsz = dynamic.p_filesz;
+    std::memcpy(image.data() + dynamic_header_offset, &dynamic, sizeof(dynamic));
+
+    std::vector<Elf64_Dyn> entries(entry_count);
+    std::size_t index = 0U;
+    entries[index].d_tag = DT_STRTAB;
+    entries[index++].d_un.d_ptr = 0x1300U;
+    entries[index].d_tag = DT_STRSZ;
+    entries[index++].d_un.d_val = strings.size();
+    if (!soname.empty()) {
+        entries[index].d_tag = DT_SONAME;
+        entries[index++].d_un.d_val = soname_offset;
+    }
+    for (const std::uint64_t offset : needed_offsets) {
+        entries[index].d_tag = DT_NEEDED;
+        entries[index++].d_un.d_val = offset;
+    }
+    entries[index].d_tag = DT_NULL;
+    std::memcpy(image.data() + 0x200U, entries.data(),
+                entries.size() * sizeof(Elf64_Dyn));
+    std::memcpy(image.data() + 0x1300U, strings.data(), strings.size());
+    return image;
+}
+
 std::vector<std::uint8_t> make_symbol_relocation_root_aarch64_elf() {
     std::vector<std::uint8_t> image = make_relocatable_aarch64_elf();
     Elf64_Phdr dynamic{};
@@ -982,6 +1032,36 @@ int main() {
         {"/system/lib64/libdep.so", make_minimal_aarch64_elf()}
     });
     GuestObjectGraphLoader graph_loader;
+
+    const auto soname_alias_root =
+        make_soname_graph_aarch64_elf("", {"libdep.so", "libalias.so"});
+    MapGuestFileReader soname_alias_reader({
+        {"/system/lib64/libdep.so",
+         make_soname_graph_aarch64_elf("libalias.so", {})}
+    });
+    const auto soname_alias_graph = graph_loader.load(
+        "/system/bin/soname-alias-root",
+        soname_alias_root,
+        address_space,
+        soname_alias_reader);
+    assert(soname_alias_graph.ok());
+    assert(soname_alias_graph.value.objects.size() == 2U);
+    assert(soname_alias_graph.value.objects[0].dependencies.size() == 2U);
+    assert(soname_alias_graph.value.objects[0].dependencies[0] == 1U);
+    assert(soname_alias_graph.value.objects[0].dependencies[1] == 1U);
+    assert(soname_alias_graph.value.objects[1].dynamic_info.soname == "libalias.so");
+
+    const auto duplicate_soname_root =
+        make_soname_graph_aarch64_elf("libduplicate.so", {"libdep.so"});
+    MapGuestFileReader duplicate_soname_reader({
+        {"/system/lib64/libdep.so",
+         make_soname_graph_aarch64_elf("libduplicate.so", {})}
+    });
+    assert(!graph_loader.load(
+        "/system/bin/duplicate-soname-root",
+        duplicate_soname_root,
+        address_space,
+        duplicate_soname_reader).ok());
 
     MapGuestFileReader namespace_reader({
         {"/vendor/lib64/libdep.so", make_minimal_aarch64_elf()},
