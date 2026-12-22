@@ -249,12 +249,13 @@ The native source now includes `userspace-engine/include/zerodroid/userspace_eng
 
 The current native object graph implementation has explicit namespace configuration in
 `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h` and
-`userspace-engine/src/guest_object_graph.cpp`. It supports namespace-local ordered
-search paths, explicit direct namespace links, namespace-qualified object identity,
-and per-object visible-object indices used by GuestProcess relocation. The current
-implementation is a foundation only: it does not yet parse Android linkerconfig files
-or implement every Bionic namespace rule, exported-library allowlists, SONAME aliases,
-permitted paths, isolated namespace behavior, or Android-version-specific defaults.
+`userspace-engine/src/guest_object_graph.cpp`. It supports namespace-local ordered search paths, explicit direct namespace links,
+namespace-qualified object identity, per-object visible-object indices used by
+GuestProcess relocation, per-link exported-library allowlists, SONAME aliases,
+permitted paths, and a bounded Bionic-style `isolated` path-access switch. It does
+not yet parse Android linkerconfig files or implement every Bionic namespace rule,
+Android-version-specific defaults, anonymous namespace behavior, ASan path overrides,
+or complete `dlopen` pathname semantics.
 
 
 ## 11. ELF version hash and weak-version propagation
@@ -268,7 +269,7 @@ permitted paths, isolated namespace behavior, or Android-version-specific defaul
 
 ### Native linker dependency search update
 
-`userspace-engine/src/guest_object_graph.cpp` now resolves namespace-bounded ELF RPATH/RUNPATH directories during recursive `DT_NEEDED` loading. `$ORIGIN` and `${ORIGIN}` are supported; unknown tokens, empty components and directories outside configured namespace search roots fail closed. RUNPATH supersedes the same object's RPATH and is not inherited; RPATH is propagated to descendant dependency loads. Tests are in `userspace-engine/tests/engine_tests.cpp`. This remains a bounded model, not full Bionic linker behavior.
+`userspace-engine/src/guest_object_graph.cpp` resolves ELF RPATH/RUNPATH directories during recursive `DT_NEEDED` loading. `$ORIGIN` and `${ORIGIN}` are supported; unknown tokens, empty components and root-escaping paths fail closed. RUNPATH supersedes the same object's RPATH and is not inherited; RPATH is propagated to descendant dependency loads. For isolated namespaces, the resolved candidate's containing directory must exactly match a `search_paths` entry or be under `permitted_paths`; search paths do not grant subdirectory access. Non-isolated namespaces do not apply this path restriction. Tests are in `userspace-engine/tests/engine_tests.cpp`. This remains a bounded model, not full Bionic linker behavior.
 
 
 ### Native linker namespace export policy
@@ -280,6 +281,11 @@ permitted paths, isolated namespace behavior, or Android-version-specific defaul
 
 ### Namespace export and permitted-path policy
 
-- `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h`: `GuestLinkerNamespaceConfig::linked_namespace_libraries` defines per-link exported library names; `permitted_paths` defines roots for expanded RPATH/RUNPATH directories, falling back to `search_paths` when empty.
-- `userspace-engine/src/guest_object_graph.cpp`: namespace export allowlists gate cross-namespace dependency/SONAME visibility; expanded dynamic paths are validated against permitted roots.
+- `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h`: `GuestLinkerNamespaceConfig::linked_namespace_libraries` defines per-link exported library names; `permitted_paths` defines additional subdirectory roots for isolated namespace library access; it does not fall back to `search_paths`.
+- `userspace-engine/src/guest_object_graph.cpp`: namespace export allowlists gate cross-namespace dependency/SONAME visibility; isolated namespace candidates are checked against exact search directories and permitted subtrees.
 - `userspace-engine/tests/engine_tests.cpp`: covers explicit vendor/APEX exports, denied unexported dependencies, permitted dynamic paths outside default search paths, and denied paths outside permitted roots.
+
+
+### Isolated namespace path-access semantics
+
+`GuestLinkerNamespaceConfig::isolated` defaults to `false`. When true, `read_from_namespace()` skips candidate directories unless the directory is an exact configured `search_paths` entry or is equal to/under a configured `permitted_paths` root. RPATH/RUNPATH parsing itself only normalizes paths; access is decided against the resulting candidate directory. The test matrix covers exact search path, allowed permitted subtree, denied search-path descendant, and non-isolated behavior.
