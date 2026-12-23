@@ -68,9 +68,10 @@ The Guest property-service path is implemented as layered components:
 - `GuestPropertyServiceListener` owns a VM-scoped filesystem AF_UNIX listener,
   bounded pending queue, and fixed worker pool. It closes accepted descriptors
   and removes only the socket inode it created.
-- `GuestPropertyContexts` parses bounded modern Android property_contexts
-  declarations, resolves exact/longest-prefix labels, and validates optional
-  bool/int/uint/double/enum/string value constraints.
+- `GuestPropertyContexts` parses bounded AOSP property_contexts declarations,
+  resolves exact/longest-prefix labels, validates string/bool/int/uint/double/
+  size/enum values, and merges platform/APEX/system_ext/vendor/product/odm
+  inputs in init order while rejecting duplicate trie keys.
 - `GuestPropertyContextAuthorizationPolicy` applies explicit per-context
   kernel peer UID/GID/security-context allow-lists and denies unmapped properties.
   It is an application-level allow-list, not SELinux enforcement.
