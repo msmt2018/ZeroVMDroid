@@ -21,6 +21,7 @@ add_library(zerodroid_userspace_engine STATIC
     src/guest_property_peer_credentials.cpp
     src/guest_property_service_connection.cpp
     src/guest_property_service_listener.cpp
+    src/guest_property_service_runtime.cpp
     src/guest_object_graph.cpp
     src/guest_fd_table.cpp
     src/guest_process.cpp
@@ -221,5 +222,20 @@ if(BUILD_TESTING)
     add_test(
         NAME zerodroid_guest_property_peer_credentials_tests
         COMMAND zerodroid_guest_property_peer_credentials_tests
+    )
+
+    add_executable(zerodroid_guest_property_service_runtime_tests
+        tests/guest_property_service_runtime_tests.cpp
+    )
+    target_link_libraries(zerodroid_guest_property_service_runtime_tests
+        PRIVATE zerodroid_userspace_engine Threads::Threads
+    )
+    target_compile_features(zerodroid_guest_property_service_runtime_tests PRIVATE cxx_std_17)
+    target_compile_options(zerodroid_guest_property_service_runtime_tests
+        PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    add_test(
+        NAME zerodroid_guest_property_service_runtime_tests
+        COMMAND zerodroid_guest_property_service_runtime_tests
     )
 endif()
