@@ -357,8 +357,14 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
             }
             config.visible = visible->second == "true";
         }
-        auto search = parse_list(properties, prefix + "search.paths", ':', true, options_.library_directory);
-        auto permitted = parse_list(properties, prefix + "permitted.paths", ':', true, options_.library_directory);
+        const bool use_asan_paths =
+            options_.sanitizer_mode == GuestLinkerSanitizerMode::Address;
+        const std::string search_key = prefix +
+            (use_asan_paths ? "asan.search.paths" : "search.paths");
+        const std::string permitted_key = prefix +
+            (use_asan_paths ? "asan.permitted.paths" : "permitted.paths");
+        auto search = parse_list(properties, search_key, ':', true, options_.library_directory);
+        auto permitted = parse_list(properties, permitted_key, ':', true, options_.library_directory);
         auto links = parse_list(properties, prefix + "links", ',', false, options_.library_directory);
         if (!search.ok() || !permitted.ok() || !links.ok()) {
             const EngineError& error = !search.ok() ? search.error : (!permitted.ok() ? permitted.error : links.error);
