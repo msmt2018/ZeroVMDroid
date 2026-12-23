@@ -15,20 +15,29 @@ bool valid_absolute_path(const std::string& path) {
         path.find('\0') != std::string::npos) {
         return false;
     }
+    if (path == "/") {
+        return true;
+    }
     std::size_t begin = 1U;
-    while (begin <= path.size()) {
+    while (begin < path.size()) {
         const std::size_t separator = path.find('/', begin);
         const std::size_t end = separator == std::string::npos ? path.size() : separator;
+        if (end == begin) {
+            return false;
+        }
         const std::string component = path.substr(begin, end - begin);
         if (component == "." || component == "..") {
             return false;
         }
         if (separator == std::string::npos) {
-            break;
+            return true;
         }
         begin = separator + 1U;
+        if (begin == path.size()) {
+            return false;
+        }
     }
-    return true;
+    return false;
 }
 
 bool valid_namespace_name(const std::string& name) {
