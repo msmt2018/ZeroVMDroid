@@ -1,0 +1,320 @@
+#include "zerodroid/userspace_engine/guest_linker_config.h"
+
+#include <algorithm>
+#include <map>
+#include <set>
+#include <string_view>
+#include <utility>
+
+namespace zerodroid::userspace {
+namespace {
+
+using Properties = std::map<std::string, std::string>;
+
+std::string trim(std::string value) {
+    const std::size_t first = value.find_first_not_of(" \t\r");
+    if (first == std::string::npos) return {};
+    const std::size_t last = value.find_last_not_of(" \t\r");
+    return value.substr(first, last - first + 1U);
+}
+
+std::vector<std::string> split(const std::string& value, char delimiter) {
+    std::vector<std::string> result;
+    std::size_t begin = 0U;
+    while (begin <= value.size()) {
+        const std::size_t end = value.find(delimiter, begin);
+        const std::size_t limit = end == std::string::npos ? value.size() : end;
+        result.push_back(trim(value.substr(begin, limit - begin)));
+        if (end == std::string::npos) break;
+        begin = end + 1U;
+    }
+    return result;
+}
+
+bool valid_name(const std::string& value) {
+    return !value.empty() && value.size() <= 128U &&
+        std::all_of(value.begin(), value.end(), [](unsigned char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+        });
+}
+
+bool valid_library(const std::string& value) {
+    return !value.empty() && value.size() <= 255U &&
+        value.find('/') == std::string::npos &&
+        value.find('\\') == std::string::npos &&
+        value.find('\0') == std::string::npos &&
+        value != "." && value != "..";
+}
+
+bool valid_absolute_path(const std::string& value) {
+    if (value.empty() || value.front() != '/' || value.size() > 4096U ||
+        value.find('\0') != std::string::npos) return false;
+    if (value == "/") return true;
+    std::size_t begin = 1U;
+    while (begin < value.size()) {
+        const std::size_t slash = value.find('/', begin);
+        const std::size_t end = slash == std::string::npos ? value.size() : slash;
+        if (end == begin) return false;
+        const std::string component = value.substr(begin, end - begin);
+        if (component == "." || component == "..") return false;
+        if (slash == std::string::npos) return true;
+        begin = slash + 1U;
+        if (begin == value.size()) return false;
+    }
+    return false;
+}
+
+EngineResult<std::map<std::string, Properties>> parse_sections(
+    const std::string& contents,
+    std::map<std::string, std::string>& mappings,
+    const GuestLinkerConfigOptions& options) {
+    if (contents.size() > options.maximum_config_bytes) {
+        return EngineResult<std::map<std::string, Properties>>::failure(
+            EngineErrorCode::ResourceExhausted, "Bionic linker config exceeds byte limit");
+    }
+    std::map<std::string, Properties> sections;
+    Properties global;
+    std::string current_section;
+    std::size_t line_count = 0U;
+    std::size_t property_count = 0U;
+    std::size_t offset = 0U;
+    while (offset <= contents.size()) {
+        const std::size_t newline = contents.find('\n', offset);
+        const std::size_t end = newline == std::string::npos ? contents.size() : newline;
+        std::string line = trim(contents.substr(offset, end - offset));
+        ++line_count;
+        if (line_count > options.maximum_lines) {
+            return EngineResult<std::map<std::string, Properties>>::failure(
+                EngineErrorCode::ResourceExhausted, "Bionic linker config exceeds line limit");
+        }
+        if (!line.empty() && line.front() != '#' && line.front() != ';') {
+            if (line.front() == '[') {
+                if (line.size() < 3U || line.back() != ']') {
+                    return EngineResult<std::map<std::string, Properties>>::failure(
+                        EngineErrorCode::InvalidArgument, "malformed Bionic linker config section");
+                }
+                current_section = trim(line.substr(1U, line.size() - 2U));
+                if (!valid_name(current_section)) {
+                    return EngineResult<std::map<std::string, Properties>>::failure(
+                        EngineErrorCode::InvalidArgument, "invalid Bionic linker config section name");
+                }
+                sections.try_emplace(current_section);
+            } else {
+                const std::size_t assign = line.find('=');
+                if (assign == std::string::npos) {
+                    return EngineResult<std::map<std::string, Properties>>::failure(
+                        EngineErrorCode::InvalidArgument, "malformed Bionic linker config property");
+                }
+                const bool append = assign > 0U && line[assign - 1U] == '+';
+                const std::size_t name_end = append ? assign - 1U : assign;
+                const std::string name = trim(line.substr(0U, name_end));
+                const std::string value = trim(line.substr(assign + 1U));
+                if (name.empty() || name.size() > 256U ||
+                    name.find_first_of(" \t\r[]") != std::string::npos) {
+                    return EngineResult<std::map<std::string, Properties>>::failure(
+                        EngineErrorCode::InvalidArgument, "invalid Bionic linker config property name");
+                }
+                ++property_count;
+                if (property_count > options.maximum_properties) {
+                    return EngineResult<std::map<std::string, Properties>>::failure(
+                        EngineErrorCode::ResourceExhausted, "Bionic linker config exceeds property limit");
+                }
+                Properties& target = current_section.empty() ? global : sections[current_section];
+                if (append) {
+                    const auto existing = target.find(name);
+                    if (existing == target.end()) {
+                        target.emplace(name, value);
+                    } else if (name == "additional.namespaces" ||
+                               name.size() >= 6U && name.compare(name.size() - 6U, 6U, ".links") == 0) {
+                        existing->second.append(",").append(value);
+                    } else if (name.size() >= 6U && name.compare(name.size() - 6U, 6U, ".paths") == 0 ||
+                               name.size() >= 12U && name.compare(name.size() - 12U, 12U, ".shared_libs") == 0 ||
+                               name.size() >= 12U && name.compare(name.size() - 12U, 12U, ".allowed_libs") == 0 ||
+                               name.size() >= 11U && name.compare(name.size() - 11U, 11U, ".whitelisted") == 0) {
+                        existing->second.append(":").append(value);
+                    } else {
+                        return EngineResult<std::map<std::string, Properties>>::failure(
+                            EngineErrorCode::InvalidArgument,
+                            "Bionic += is not supported for property: " + name);
+                    }
+                } else {
+                    target[name] = value;
+                }
+            }
+        }
+        if (newline == std::string::npos) break;
+        offset = newline + 1U;
+    }
+    for (const auto& item : global) {
+        if (item.first.rfind("dir.", 0U) != 0U) {
+            return EngineResult<std::map<std::string, Properties>>::failure(
+                EngineErrorCode::InvalidArgument, "unexpected global linker config property");
+        }
+        const std::string section = item.first.substr(4U);
+        if (!valid_name(section) || !valid_absolute_path(item.second)) {
+            return EngineResult<std::map<std::string, Properties>>::failure(
+                EngineErrorCode::InvalidArgument, "invalid linker config executable directory mapping");
+        }
+        mappings[section] = item.second;
+    }
+    return EngineResult<std::map<std::string, Properties>>::success(std::move(sections));
+}
+
+EngineResult<std::vector<std::string>> parse_list(
+    const Properties& properties,
+    const std::string& key,
+    char delimiter,
+    bool paths,
+    const std::string& library_directory) {
+    const auto found = properties.find(key);
+    if (found == properties.end() || found->second.empty()) {
+        return EngineResult<std::vector<std::string>>::success({});
+    }
+    std::vector<std::string> values = split(found->second, delimiter);
+    for (std::string& value : values) {
+        if (value.empty()) {
+            return EngineResult<std::vector<std::string>>::failure(
+                EngineErrorCode::InvalidArgument, "empty item in linker config property: " + key);
+        }
+        if (paths) {
+            std::size_t token = value.find("${LIB}");
+            while (token != std::string::npos) {
+                value.replace(token, 6U, library_directory);
+                token = value.find("${LIB}", token + library_directory.size());
+            }
+            if (!valid_absolute_path(value)) {
+                return EngineResult<std::vector<std::string>>::failure(
+                    EngineErrorCode::InvalidArgument, "invalid linker namespace path in: " + key);
+            }
+        } else if (!valid_library(value) && key.find(".shared_libs") != std::string::npos) {
+            return EngineResult<std::vector<std::string>>::failure(
+                EngineErrorCode::InvalidArgument, "invalid shared library name in: " + key);
+        } else if (key.find(".links") != std::string::npos && !valid_name(value)) {
+            return EngineResult<std::vector<std::string>>::failure(
+                EngineErrorCode::InvalidArgument, "invalid linked namespace name in: " + key);
+        }
+    }
+    return EngineResult<std::vector<std::string>>::success(std::move(values));
+}
+
+}  // namespace
+
+GuestLinkerConfigParser::GuestLinkerConfigParser(GuestLinkerConfigOptions options)
+    : options_(std::move(options)) {}
+
+EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_for_executable(
+    const std::string& contents,
+    const std::string& executable_path) const {
+    if (!valid_absolute_path(executable_path)) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::InvalidArgument, "Guest executable path must be canonical and absolute");
+    }
+    std::map<std::string, std::string> mappings;
+    auto sections = parse_sections(contents, mappings, options_);
+    if (!sections.ok()) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            sections.error.code, sections.error.message);
+    }
+    std::string selected;
+    std::size_t selected_length = 0U;
+    for (const auto& mapping : mappings) {
+        const std::string& directory = mapping.second;
+        const bool matches = executable_path == directory ||
+            (executable_path.size() > directory.size() &&
+             executable_path.compare(0U, directory.size(), directory) == 0 &&
+             (directory == "/" || executable_path[directory.size()] == '/'));
+        if (matches && directory.size() > selected_length) {
+            selected = mapping.first;
+            selected_length = directory.size();
+        }
+    }
+    if (selected.empty()) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::InvalidState, "no Bionic linker config mapping matches Guest executable");
+    }
+    const auto section = sections.value.find(selected);
+    if (section == sections.value.end()) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::InvalidArgument, "mapped Bionic linker config section is missing");
+    }
+    return parse_section(contents, selected);
+}
+
+EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
+    const std::string& contents,
+    const std::string& section_name) const {
+    if (!valid_name(section_name)) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::InvalidArgument, "invalid Bionic linker config section name");
+    }
+    std::map<std::string, std::string> mappings;
+    auto sections = parse_sections(contents, mappings, options_);
+    if (!sections.ok()) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            sections.error.code, sections.error.message);
+    }
+    const auto section = sections.value.find(section_name);
+    if (section == sections.value.end()) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::InvalidState, "requested Bionic linker config section does not exist");
+    }
+    const Properties& properties = section->second;
+    auto names = parse_list(properties, "additional.namespaces", ',', false, options_.library_directory);
+    if (!names.ok()) {
+        return EngineResult<GuestLinkerConfig>::failure(names.error.code, names.error.message);
+    }
+    if (names.value.size() + 1U > options_.maximum_namespaces) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::ResourceExhausted, "Bionic linker namespace count exceeds limit");
+    }
+    std::vector<std::string> namespace_names{"default"};
+    namespace_names.insert(namespace_names.end(), names.value.begin(), names.value.end());
+    std::set<std::string> unique_names;
+    for (const std::string& name : namespace_names) {
+        if (!valid_name(name) || !unique_names.insert(name).second) {
+            return EngineResult<GuestLinkerConfig>::failure(
+                EngineErrorCode::InvalidArgument, "invalid or duplicate Bionic linker namespace name");
+        }
+    }
+
+    GuestLinkerConfig result;
+    result.section_name = section_name;
+    result.default_namespace = "default";
+    for (const std::string& name : namespace_names) {
+        GuestLinkerNamespaceConfig config;
+        config.name = name;
+        const std::string prefix = "namespace." + name + ".";
+        const auto isolated = properties.find(prefix + "isolated");
+        if (isolated != properties.end()) {
+            if (isolated->second != "true" && isolated->second != "false") {
+                return EngineResult<GuestLinkerConfig>::failure(
+                    EngineErrorCode::InvalidArgument, "invalid Bionic namespace isolated boolean");
+            }
+            config.isolated = isolated->second == "true";
+        }
+        auto search = parse_list(properties, prefix + "search.paths", ':', true, options_.library_directory);
+        auto permitted = parse_list(properties, prefix + "permitted.paths", ':', true, options_.library_directory);
+        auto links = parse_list(properties, prefix + "links", ',', false, options_.library_directory);
+        if (!search.ok() || !permitted.ok() || !links.ok()) {
+            const EngineError& error = !search.ok() ? search.error : (!permitted.ok() ? permitted.error : links.error);
+            return EngineResult<GuestLinkerConfig>::failure(error.code, error.message);
+        }
+        config.search_paths = std::move(search.value);
+        config.permitted_paths = std::move(permitted.value);
+        config.linked_namespaces = std::move(links.value);
+        for (const std::string& target : config.linked_namespaces) {
+            const std::string link_key = prefix + "link." + target + ".shared_libs";
+            auto libraries = parse_list(properties, link_key, ':', false, options_.library_directory);
+            if (!libraries.ok()) {
+                return EngineResult<GuestLinkerConfig>::failure(
+                    libraries.error.code, libraries.error.message);
+            }
+            config.linked_namespace_libraries.emplace(target, std::move(libraries.value));
+        }
+        result.namespaces.push_back(std::move(config));
+    }
+    return EngineResult<GuestLinkerConfig>::success(std::move(result));
+}
+
+}  // namespace zerodroid::userspace
