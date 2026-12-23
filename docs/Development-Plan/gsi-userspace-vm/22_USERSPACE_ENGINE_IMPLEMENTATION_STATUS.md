@@ -743,6 +743,17 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - The resolved target SDK version is retained in `GuestLinkerConfig::target_sdk_version` and expands `${SDK_VER}` in namespace search/permitted paths. Config sections without the opt-in do not read `.version`.
 - Tests cover explicit version 33, fallback API 35, absent fallback, malformed and empty files, oversized input, and path expansion.
 - This remains linkerconfig metadata/path selection; it does not yet set Android framework compatibility state or implement target-SDK-dependent syscall/property behavior.
+### 2026-12-23 — Guest property service input for Bionic VNDK linker paths
+
+- Added `GuestPropertyReader` as an instance-scoped abstraction for reading Guest Android properties. Its contract explicitly forbids consulting Host Android properties; missing values use `FileNotFound`, while transport, permission and initialization failures preserve their error codes.
+- Added Guest-property-backed overloads of `load_guest_linker_config()` and `load_guest_object_graph_options()`. They read only `ro.vndk.version`, cap the value at 16 bytes, and feed the value into a parser copy without mutating the caller's parser.
+- A missing property is treated as an absent Guest VNDK version, matching Bionic's empty-value behavior. Invalid versions fail through the existing strict parser validation; non-missing property-service errors propagate.
+- Tests cover numeric version expansion through the full Guest VFS loader, graph-options integration, missing property behavior, invalid values, oversized values and property-service failure propagation.
+- This adds the interface and linker integration only. A concrete Android Guest property-area implementation and its Binder/property-service lifecycle are still pending; no Host property fallback exists.
+- Source commits: `d8e4d896552daf0150b02af3d470554ccbdc6ebd`, `769be5f0470fcffbc52d13c23496d412afb7ef74`, `ea388862ad9eb929a45b842e3ca1a3c281decd15`.
+- Test commits: `13075defd6ca0e4dbf85430e86a264ed03330c38`, `ce47ae9bd88aa3fcdfd0ca4bdfb20383a5266248`.
+- Linux C++17 Debug/Release CI must pass before this slice is marked verified. Android NDK/device and real GSI property-service validation remain outstanding.
+
 ### 2026-12-23 — Bionic VNDK linker path variables
 
 - `GuestLinkerConfigOptions::vndk_version` accepts the raw Guest `ro.vndk.version` value. It is explicit Guest metadata; the parser never reads Host system properties or guesses a version from the Host.
