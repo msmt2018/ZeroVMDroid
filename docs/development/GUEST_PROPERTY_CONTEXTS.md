@@ -12,7 +12,7 @@ The parser performs two jobs:
 2. Validate the value against the optional declared property type.
 
 The authorization adapter then compares that resolved target context with
-explicitly configured Guest UID, GID, or peer security-context allow-lists.
+explicitly configured kernel peer UID, GID, or peer security-context allow-lists.
 It does not load or execute SELinux policy and is not a substitute for
 selinux_check_access() or Android init's property permission checks.
 
@@ -53,7 +53,7 @@ Example:
 
 ## Value validation
 
-- string: any value without an embedded NUL byte.
+- string: valid UTF-8 without an embedded NUL byte.
 - bool: true, false, 1, or 0.
 - int: a signed 64-bit decimal integer.
 - uint: an unsigned 64-bit decimal integer.
@@ -68,7 +68,7 @@ The parser applies bounded input limits: 1 MiB per input, 16,384 entries,
 
 GuestPropertyContextAuthorizationPolicy is constructed with an immutable
 GuestPropertyContexts map and explicit access rules. Each access rule names
-one resolved property context and may contain allowed UID, GID, and
+one resolved property context and may contain allowed kernel peer UID, GID, and
 security-context values. A write is allowed when at least one configured
 principal matches. A rule with all principal lists empty grants nothing.
 
@@ -80,7 +80,7 @@ invalid-value response.
 PosixGuestPropertyPeerCredentialProvider currently supplies PID, UID, and
 GID through SO_PEERCRED; it does not populate security_context. Therefore
 security-context allow-list entries cannot match until a trusted provider
-obtains that label. UID/GID allow-lists are explicit engine policy, not
+obtains that label. UID/GID allow-lists apply to kernel-reported peer credentials and are explicit engine policy, not
 Android SELinux domain authorization.
 
 ## Deliberate limitations
