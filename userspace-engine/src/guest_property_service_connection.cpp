@@ -5,9 +5,11 @@
 #include <climits>
 #include <cstdint>
 #include <poll.h>
+#include <new>
 #include <string>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace zerodroid::userspace {
