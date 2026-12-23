@@ -233,11 +233,21 @@ EngineResult<GuestObjectGraphOptions> make_guest_object_graph_options(
                 return EngineResult<GuestObjectGraphOptions>::failure(
                     EngineErrorCode::InvalidArgument, "namespace link targets missing or self namespace");
             }
+            const bool allow_all = std::find(
+                name_space.linked_namespaces_allow_all_shared_libraries.begin(),
+                name_space.linked_namespaces_allow_all_shared_libraries.end(), target) !=
+                name_space.linked_namespaces_allow_all_shared_libraries.end();
             const auto exports = name_space.linked_namespace_libraries.find(target);
-            if (exports == name_space.linked_namespace_libraries.end() || exports->second.empty()) {
+            if (allow_all) {
+                if (exports != name_space.linked_namespace_libraries.end()) {
+                    return EngineResult<GuestObjectGraphOptions>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "allow_all_shared_libs cannot coexist with a shared library allowlist");
+                }
+            } else if (exports == name_space.linked_namespace_libraries.end() || exports->second.empty()) {
                 return EngineResult<GuestObjectGraphOptions>::failure(
                     EngineErrorCode::InvalidArgument,
-                    "linked namespace requires an explicit non-empty shared library allowlist");
+                    "linked namespace requires shared_libs or allow_all_shared_libs");
             }
         }
     }
