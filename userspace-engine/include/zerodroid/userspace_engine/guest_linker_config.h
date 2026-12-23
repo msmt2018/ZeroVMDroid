@@ -29,6 +29,8 @@ struct GuestLinkerConfigOptions final {
     // Selects the generated Bionic ASan namespace path lists explicitly.
     // Address mode does not silently fall back to non-ASan paths.
     GuestLinkerSanitizerMode sanitizer_mode{GuestLinkerSanitizerMode::None};
+    // Raw Guest ro.vndk.version property; empty or "current" expands to an empty suffix.
+    std::string vndk_version;
     std::size_t maximum_config_bytes{1024U * 1024U};
     std::size_t maximum_lines{16384U};
     std::size_t maximum_properties{4096U};
