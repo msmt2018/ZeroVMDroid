@@ -337,6 +337,15 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
     GuestLinkerConfig result;
     result.section_name = section_name;
     result.default_namespace = "default";
+    const auto target_sdk_version = properties.find("enable.target.sdk.version");
+    if (target_sdk_version != properties.end()) {
+        if (target_sdk_version->second != "true" && target_sdk_version->second != "false") {
+            return EngineResult<GuestLinkerConfig>::failure(
+                EngineErrorCode::InvalidArgument,
+                "invalid Bionic enable.target.sdk.version boolean");
+        }
+        result.enable_target_sdk_version = target_sdk_version->second == "true";
+    }
     for (const std::string& name : namespace_names) {
         GuestLinkerNamespaceConfig config;
         config.name = name;
