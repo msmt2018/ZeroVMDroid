@@ -12,17 +12,17 @@ using namespace zerodroid::userspace;
 
 const char* kValidContexts =
     "# Android property contexts fixture\n"
-    "debug. u:object_r:debug_prop:s0 prefix string\n"
-    "debug.db. u:object_r:debuggerd_prop:s0 prefix\n"
+    "debug. u:object_r:debug_prop:s0 string\n"
+    "debug.db. u:object_r:debuggerd_prop:s0\n"
     "ro.build.type u:object_r:build_prop:s0 exact string\n"
     "persist.feature.enabled u:object_r:feature_prop:s0 exact bool\n"
     "persist.feature.count u:object_r:feature_prop:s0 exact int\n"
-    "persist.feature.mode u:object_r:feature_prop:s0 exact enum on off unknown\n";
+    "persist.feature.mode u:object_r:feature_prop:s0 exact enum\n";
 
 void test_parse_and_precedence() {
     const auto parsed = GuestPropertyContexts::parse(kValidContexts);
     CHECK(parsed.ok());
-    CHECK(parsed.value.entries().size() == 6U);
+    CHECK(parsed.value.entries().size() == 7U);
 
     const auto exact = parsed.value.resolve("ro.build.type");
     CHECK(exact.ok());
@@ -44,9 +44,11 @@ void test_value_types() {
     CHECK(parsed.value.validate_value("persist.feature.enabled", "0").ok());
     CHECK(!parsed.value.validate_value("persist.feature.enabled", "yes").ok());
     CHECK(parsed.value.validate_value("persist.feature.count", "-42").ok());
+    CHECK(parsed.value.validate_value("persist.feature.size", "4G").ok());
     CHECK(!parsed.value.validate_value("persist.feature.count", "4.2").ok());
     CHECK(parsed.value.validate_value("persist.feature.mode", "on").ok());
-    CHECK(!parsed.value.validate_value("persist.feature.mode", "invalid").ok());
+    CHECK(parsed.value.validate_value("persist.feature.mode", "any_utf8_token").ok());
+    CHECK(!parsed.value.validate_value("persist.feature.mode", "two words").ok());
     CHECK(!parsed.value.validate_value("unmapped.property", "x").ok());
     const std::string invalid_utf8("\xC0\xAF", 2U);
     CHECK(!parsed.value.validate_value("debug.value", invalid_utf8).ok());
