@@ -50,6 +50,20 @@ Example:
 - Partition-file merging is a separate operation and must define an explicit
   conflict policy; this parser does not silently override duplicate entries.
 
+## Partition aggregation
+
+`parse_partitions()` accepts already-read partition file contents and combines
+them in AOSP init order: platform, APEX, system_ext, vendor, product, then ODM.
+The caller remains responsible for resolving the Guest filesystem paths and
+reading the files. This API does not access Host paths or mount namespaces.
+
+Only one input per partition is accepted. Duplicate exact/prefix keys across
+the combined inputs are rejected, matching AOSP's property-info trie builder
+collision behavior rather than silently allowing a later partition to replace
+an earlier declaration. Missing partition files are represented by omitting
+that partition from the input list. The aggregate byte limit applies to the
+combined contents.
+
 ## Value validation
 
 - string: valid UTF-8 without an embedded NUL byte.
