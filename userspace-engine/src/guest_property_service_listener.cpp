@@ -67,6 +67,7 @@ bool valid_options(
     const VmInstanceId instance_id,
     const GuestPropertyServiceListenerOptions& options) noexcept {
     return !path.empty() &&
+        path.front() == '/' &&
         path.find('\0') == std::string::npos &&
         path.size() < sizeof(sockaddr_un::sun_path) &&
         instance_id != 0U &&
