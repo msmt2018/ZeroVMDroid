@@ -25,6 +25,10 @@ struct GuestLinkerNamespaceConfig final {
     // Bionic allowed_libs / deprecated whitelisted policy; absent means unrestricted.
     bool has_allowed_libraries{false};
     std::vector<std::string> allowed_libraries;
+    // Bionic visible controls android_get_exported_namespace() discovery.
+    bool visible{false};
+    // Targets whose link.<target>.allow_all_shared_libs property is true.
+    std::vector<std::string> linked_namespaces_allow_all_shared_libraries;
 };
 
 struct GuestLoadedObject final {
