@@ -565,3 +565,43 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - Source commit: `fb5253fd1df91fe6c8f73f2961fd3473f77bea56`.
 - Test commit: `dab77249fb36330ac00c1933db05f1fabd18ad75`.
 - Fresh Linux C++17 Debug/Release CI is required before this validation change is considered verified. Android NDK/device and real GSI validation remain outstanding.
+
+
+### 2026-12-23 — Bionic generated linkerconfig parser
+
+- Added `GuestLinkerConfigParser` for the generated Bionic `ld.config.txt`
+  format. This is intentionally distinct from Soong `linker.config.json` and
+  compiled `linker.config.pb`, which are inputs consumed by linkerconfig
+  while generating runtime configuration.
+- The parser selects the section mapped to a Guest executable through
+  `dir.<section>=<directory>`, parses section properties, and materializes
+  the `default` namespace plus `additional.namespaces`.
+- Parsed namespace properties include `isolated`, `search.paths`,
+  `permitted.paths`, `links`, and per-target `link.<target>.shared_libs`.
+  The Bionic `+=` operator is supported for namespace lists and the
+  colon-separated path/shared-library lists with their corresponding
+  separators.
+- `${LIB}` is expanded using the explicit Guest parser option (default
+  `lib64` for the ARM64 Guest target); the parser does not infer the Host
+  process ABI. Executable-directory mappings have trailing separators
+  normalized consistently with Bionic.
+- Input size, line count, property count, namespace count, names, library
+  names and absolute paths are bounded and validated. Unsupported `+=`
+  properties and malformed lines fail closed.
+- Added CTest coverage for section mapping, namespace expansion, path
+  substitution, isolated state, namespace links, shared-library append,
+  missing sections, invalid booleans and unmatched executable paths.
+- The parsed model can be supplied to `GuestObjectGraphOptions::namespaces`.
+  This first slice does not yet implement Bionic ASan/HWASan path overrides,
+  target SDK version files, namespace visibility/export semantics,
+  `allowed_libs`/deprecated `whitelisted`, VNDK/APEX profile synthesis,
+  or complete Bionic path-resolution behavior.
+- Source commits: `f13c1021f2a801a30459635a4e81ffdd8b9e9737`,
+  `b6d158f6b979d84bc8209afbd6a8b1ce6395afa9`,
+  `f9035b944cf86ffa5500694372f0eff16f7e2b60`.
+- Integration commits: `66aae6277c2380f448966a2388e514b4ea9fdcb0`,
+  `45fb5f99fe71e1532f9671b0ced3c5ba45c38158`,
+  `ec78b71fd58ef6214ff1065bd86692fb4726b7dd`.
+- Fresh Linux C++17 Debug/Release CI is required before this parser is marked
+  compiled or unit-tested. Android NDK, device and real GSI validation remain
+  outstanding.
