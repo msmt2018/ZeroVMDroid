@@ -1750,6 +1750,8 @@ int main() {
         "namespace.default.permitted.paths = /system/\u0024{LIB}\n"
         "namespace.default.asan.search.paths = /data/asan/system/\u0024{LIB}:/system/\u0024{LIB}\n"
         "namespace.default.asan.permitted.paths = /data/asan/system/\u0024{LIB}\n"
+        "namespace.default.hwasan.search.paths = /system/\\u0024{LIB}/hwasan:/system/\\u0024{LIB}\\n"
+        "namespace.default.hwasan.permitted.paths = /system/\\u0024{LIB}/hwasan\\n"
         "namespace.default.links = vendor\n"
         "namespace.default.links += apex\n"
         "namespace.default.links += framework\n"
@@ -1780,6 +1782,20 @@ int main() {
         "/data/asan/system/lib64");
     assert(parsed_asan_linker_config.value.namespaces[1].search_paths.empty());
     assert(parsed_asan_linker_config.value.namespaces[1].permitted_paths.empty());
+
+    GuestLinkerConfigOptions hwasan_linker_options;
+    hwasan_linker_options.sanitizer_mode = GuestLinkerSanitizerMode::HardwareAddress;
+    GuestLinkerConfigParser hwasan_linker_config_parser(hwasan_linker_options);
+    const auto parsed_hwasan_linker_config = hwasan_linker_config_parser.parse_for_executable(
+        bionic_linker_config, "/system/bin/app_process64");
+    assert(parsed_hwasan_linker_config.ok());
+    assert(parsed_hwasan_linker_config.value.namespaces[0].search_paths.size() == 2U);
+    assert(parsed_hwasan_linker_config.value.namespaces[0].search_paths[0] ==
+        "/system/lib64/hwasan");
+    assert(parsed_hwasan_linker_config.value.namespaces[0].search_paths[1] == "/system/lib64");
+    assert(parsed_hwasan_linker_config.value.namespaces[0].permitted_paths.size() == 1U);
+    assert(parsed_hwasan_linker_config.value.namespaces[0].permitted_paths[0] ==
+        "/system/lib64/hwasan");
 
     const auto parsed_linker_config = linker_config_parser.parse_for_executable(
         bionic_linker_config, "/system/bin/app_process64");
