@@ -2016,10 +2016,10 @@ int main() {
         "/apex/com.android.vndk/lib64");
 
     const std::string guest_property_linker_config =
-        "dir.system = /system/bin\\n"
-        "[system]\\n"
-        "namespace.default.search.paths = /system/${LIB}/vndk${VNDK_VER}:/apex/com.android.vndk.${VNDK_APEX_VER}/lib64\\n"
-        "namespace.default.permitted.paths = /system/${LIB}/vndk${VNDK_VER}\\n";
+        "dir.system = /system/bin\n"
+        "[system]\n"
+        "namespace.default.search.paths = /system/${LIB}/vndk${VNDK_VER}:/apex/com.android.vndk.${VNDK_APEX_VER}/lib64\n"
+        "namespace.default.permitted.paths = /system/${LIB}/vndk${VNDK_VER}\n";
     const std::vector<std::uint8_t> guest_property_linker_config_bytes(
         guest_property_linker_config.begin(), guest_property_linker_config.end());
     MapGuestFileReader guest_property_linker_reader({
