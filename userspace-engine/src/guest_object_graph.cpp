@@ -295,6 +295,11 @@ private:
         if (std::find(requester.linked_namespaces.begin(),
                       requester.linked_namespaces.end(), target_namespace) ==
             requester.linked_namespaces.end()) return false;
+        if (std::find(requester.linked_namespaces_allow_all_shared_libraries.begin(),
+                      requester.linked_namespaces_allow_all_shared_libraries.end(), target_namespace) !=
+            requester.linked_namespaces_allow_all_shared_libraries.end()) {
+            return true;
+        }
         const auto policy = requester.linked_namespace_libraries.find(target_namespace);
         return policy != requester.linked_namespace_libraries.end() &&
             std::find(policy->second.begin(), policy->second.end(), library_name) !=
@@ -320,6 +325,7 @@ private:
             }
             if (item.search_paths.size() > 256U || item.linked_namespaces.size() > 64U ||
                 item.linked_namespace_libraries.size() > 64U ||
+                item.linked_namespaces_allow_all_shared_libraries.size() > 64U ||
                 item.permitted_paths.size() > 256U || item.allowed_libraries.size() > 1024U) {
                 return {EngineErrorCode::ResourceExhausted,
                         "Guest linker namespace path or link count exceeds limit"};
@@ -349,6 +355,16 @@ private:
             }
         }
         for (const GuestLinkerNamespaceConfig& item : namespace_configs_) {
+            std::set<std::string> unrestricted_links;
+            for (const std::string& target : item.linked_namespaces_allow_all_shared_libraries) {
+                if (std::find(item.linked_namespaces.begin(), item.linked_namespaces.end(), target) ==
+                        item.linked_namespaces.end() ||
+                    find_namespace(target) == nullptr || !unrestricted_links.insert(target).second ||
+                    item.linked_namespace_libraries.find(target) != item.linked_namespace_libraries.end()) {
+                    return {EngineErrorCode::InvalidArgument,
+                            "allow_all_shared_libs must target one unique linked namespace without shared_libs"};
+                }
+            }
             std::set<std::string> links;
             for (const std::string& linked : item.linked_namespaces) {
                 if (find_namespace(linked) == nullptr || linked == item.name ||
