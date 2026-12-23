@@ -1904,10 +1904,10 @@ int main() {
         "/system/34/lib64");
 
     const std::string sdk_opt_out_linker_config =
-        "dir.sdk = /system/bin\\n"
-        "[sdk]\\n"
-        "namespace.default.search.paths = /system/lib64\\n"
-        "namespace.default.permitted.paths = /system/lib64\\n";
+        "dir.sdk = /system/bin\n"
+        "[sdk]\n"
+        "namespace.default.search.paths = /system/lib64\n"
+        "namespace.default.permitted.paths = /system/lib64\n";
     const std::vector<std::uint8_t> sdk_opt_out_config_bytes(
         sdk_opt_out_linker_config.begin(), sdk_opt_out_linker_config.end());
     MapGuestFileReader sdk_opt_out_reader({
@@ -1958,9 +1958,9 @@ int main() {
     vndk_linker_options.vndk_version = "30";
     GuestLinkerConfigParser vndk_linker_parser(vndk_linker_options);
     const std::string vndk_linker_config =
-        "[system]\\n"
-        "namespace.default.search.paths = /system/${LIB}/vndk${VNDK_VER}:/apex/com.android.vndk.${VNDK_APEX_VER}/lib64\\n"
-        "namespace.default.permitted.paths = /system/${LIB}/vndk${VNDK_VER}\\n";
+        "[system]\n"
+        "namespace.default.search.paths = /system/${LIB}/vndk${VNDK_VER}:/apex/com.android.vndk.${VNDK_APEX_VER}/lib64\n"
+        "namespace.default.permitted.paths = /system/${LIB}/vndk${VNDK_VER}\n";
     const auto parsed_vndk_config = vndk_linker_parser.parse_section(
         vndk_linker_config, "system");
     assert(parsed_vndk_config.ok());
