@@ -723,3 +723,12 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
   `f6076148f8ce5f2b44a2cbff451f0b54e4941a49`,
   `ae00644dcdb602d7cc7f259eab39b3862773aa12`,
   `2f7723fbaef53bb86287dd927320aa5a8e94ca1d`.
+
+
+### 2026-12-23 — Bionic target SDK version opt-in metadata
+
+- The `ld.config.txt` section parser now recognizes `enable.target.sdk.version`.
+- The value is strict boolean syntax (`true` or `false`); malformed values fail closed.
+- `GuestLinkerConfig::enable_target_sdk_version` preserves the section's opt-in decision, defaulting to false when the property is absent.
+- This is configuration metadata only. Reading the executable-directory `.version` file, falling back to the Guest platform API level, expanding `${SDK_VER}` in linker paths, and applying the resulting target SDK version to Guest runtime compatibility state are not implemented by this change.
+- AOSP documents that the flag enables reading `dirname(executable_path)/.version`, and that the parsed value feeds linker path substitutions and linker configuration state. See the Bionic implementation and format documentation.
