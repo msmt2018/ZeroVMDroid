@@ -100,6 +100,12 @@ EngineResult<std::uint64_t> GuestPropertyArea::set_properties(
             "Guest property update batch must not be empty");
     }
 
+    if (updates.size() > options_.maximum_properties) {
+        return EngineResult<std::uint64_t>::failure(
+            EngineErrorCode::ResourceExhausted,
+            "Guest property update batch exceeds property count limit");
+    }
+
     std::set<std::string> update_names;
     for (const GuestPropertyUpdate& update : updates) {
         if (!valid_name(update.name) || !valid_value(update.value)) {
