@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <cstring>
 #include <exception>
 #include <fcntl.h>
@@ -42,6 +43,18 @@ public:
 private:
     int fd_;
 };
+
+void unlink_socket_if_unchanged(
+    const std::string& path,
+    const struct stat& original_status) noexcept {
+    struct stat current_status {};
+    if (::lstat(path.c_str(), &current_status) == 0 &&
+        S_ISSOCK(current_status.st_mode) &&
+        current_status.st_dev == original_status.st_dev &&
+        current_status.st_ino == original_status.st_ino) {
+        (void)::unlink(path.c_str());
+    }
+}
 
 EngineError system_error(const char* operation) {
     return EngineError{
@@ -121,17 +134,16 @@ EngineResult<bool> GuestPropertyServiceListener::start() {
     if (::lstat(socket_path_.c_str(), &socket_status) != 0 ||
         !S_ISSOCK(socket_status.st_mode)) {
         const EngineError error = system_error("inspect bound Guest property socket");
-        (void)::unlink(socket_path_.c_str());
         return EngineResult<bool>::failure(error.code, error.message);
     }
     if (::chmod(socket_path_.c_str(), static_cast<mode_t>(options_.socket_mode)) != 0) {
         const EngineError error = system_error("set Guest property socket permissions");
-        (void)::unlink(socket_path_.c_str());
+        unlink_socket_if_unchanged(socket_path_, socket_status);
         return EngineResult<bool>::failure(error.code, error.message);
     }
     if (::listen(socket_fd.get(), options_.listen_backlog) != 0) {
         const EngineError error = system_error("listen on Guest property socket");
-        (void)::unlink(socket_path_.c_str());
+        unlink_socket_if_unchanged(socket_path_, socket_status);
         return EngineResult<bool>::failure(error.code, error.message);
     }
 
@@ -266,8 +278,12 @@ void GuestPropertyServiceListener::accept_loop() noexcept {
                 std::lock_guard<std::mutex> queue_lock(queue_mutex_);
                 if (!workers_stopping_ &&
                     pending_connections_.size() < options_.maximum_pending_connections) {
-                    pending_connections_.push_back(accepted);
-                    queued = true;
+                    try {
+                        pending_connections_.push_back(accepted);
+                        queued = true;
+                    } catch (...) {
+                        queued = false;
+                    }
                 }
             }
             if (queued) {
@@ -306,7 +322,11 @@ void GuestPropertyServiceListener::worker_loop() noexcept {
             credential_provider_,
             daemon_,
             options_.connection_options);
-        (void)connection.handle();
+        try {
+            (void)connection.handle();
+        } catch (...) {
+            // A malformed peer must not terminate the listener worker pool.
+        }
         (void)::close(accepted_fd);
     }
 }
