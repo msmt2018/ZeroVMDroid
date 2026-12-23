@@ -1892,6 +1892,33 @@ int main() {
     assert(sdk_version_config.value.namespaces[0].search_paths[0] ==
         "/system/33/lib64");
 
+    MapGuestFileReader signed_sdk_version_reader({
+        {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes},
+        {"/system/bin/.version", std::vector<std::uint8_t>{'+', '3', '4', '\\n'}}
+    });
+    const auto signed_sdk_version = load_guest_linker_config(
+        signed_sdk_version_reader, "/system/bin/app", linker_config_parser);
+    assert(signed_sdk_version.ok());
+    assert(signed_sdk_version.value.target_sdk_version == 34U);
+    assert(signed_sdk_version.value.namespaces[0].search_paths[0] ==
+        "/system/34/lib64");
+
+    const std::string sdk_opt_out_linker_config =
+        "dir.sdk = /system/bin\\n"
+        "[sdk]\\n"
+        "namespace.default.search.paths = /system/lib64\\n"
+        "namespace.default.permitted.paths = /system/lib64\\n";
+    const std::vector<std::uint8_t> sdk_opt_out_config_bytes(
+        sdk_opt_out_linker_config.begin(), sdk_opt_out_linker_config.end());
+    MapGuestFileReader sdk_opt_out_reader({
+        {"/linkerconfig/ld.config.txt", sdk_opt_out_config_bytes}
+    });
+    const auto sdk_opt_out = load_guest_linker_config(
+        sdk_opt_out_reader, "/system/bin/app", linker_config_parser);
+    assert(sdk_opt_out.ok());
+    assert(!sdk_opt_out.value.enable_target_sdk_version);
+    assert(sdk_opt_out.value.target_sdk_version == 0U);
+
     MapGuestFileReader sdk_version_fallback_reader({
         {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes}
     });
