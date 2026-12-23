@@ -9,6 +9,8 @@
 
 namespace zerodroid::userspace {
 
+class GuestPropertyArea;
+
 struct GuestPropertyPeerIdentity final {
     VmInstanceId instance_id{0U};
     std::uint32_t uid{0U};
