@@ -1894,7 +1894,7 @@ int main() {
 
     MapGuestFileReader signed_sdk_version_reader({
         {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes},
-        {"/system/bin/.version", std::vector<std::uint8_t>{'+', '3', '4', '\\n'}}
+        {"/system/bin/.version", std::vector<std::uint8_t>{'+', '3', '4', '\n'}}
     });
     const auto signed_sdk_version = load_guest_linker_config(
         signed_sdk_version_reader, "/system/bin/app", linker_config_parser);
