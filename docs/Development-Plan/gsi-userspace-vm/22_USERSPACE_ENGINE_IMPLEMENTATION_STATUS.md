@@ -555,3 +555,13 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - The Debug CTest failure in run `51012415614` was an incorrect test expectation, not a linker implementation failure. The fixture configured `/system/lib` as the fallback permitted root and then expected `/system/lib/nested` to be rejected, even though the path is a descendant of that permitted root.
 - Updated the non-isolated namespace case to assert successful resolution of `/system/lib/nested/libnested.so`. The isolated namespace case continues to reject that same nested directory unless it is explicitly listed under `permitted_paths`.
 - The correction is committed as `b0bca30bbe6b1fbc77c716ae1c212527063d68a0`. A fresh Debug/Release CI run is required; the commit is not yet verified.
+
+
+### 2026-12-23 — Canonical Guest linker namespace path validation
+
+- Tightened absolute path validation used by Guest executable paths, namespace search paths and permitted roots. The validator now rejects repeated separators, trailing separators, dot components and parent traversal; the root path `/` remains valid.
+- This prevents semantically equivalent but textually different roots from bypassing or confusing namespace permitted-root comparisons, especially when expanded RPATH/RUNPATH directories are normalized before policy checks.
+- Added negative tests for namespace search paths `/system//lib64` and `/system/lib64/`.
+- Source commit: `fb5253fd1df91fe6c8f73f2961fd3473f77bea56`.
+- Test commit: `dab77249fb36330ac00c1933db05f1fabd18ad75`.
+- Fresh Linux C++17 Debug/Release CI is required before this validation change is considered verified. Android NDK/device and real GSI validation remain outstanding.
