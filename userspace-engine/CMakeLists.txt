@@ -12,6 +12,7 @@ add_library(zerodroid_userspace_engine STATIC
     src/guest_property_area.cpp
     src/guest_property_area_image.cpp
     src/guest_property_contexts.cpp
+    src/guest_property_contexts_loader.cpp
     src/guest_property_authorization_policy.cpp
     src/guest_property_service_protocol.cpp
     src/guest_property_service_client.cpp
@@ -175,6 +176,21 @@ if(BUILD_TESTING)
     add_test(
         NAME zerodroid_guest_property_contexts_tests
         COMMAND zerodroid_guest_property_contexts_tests
+    )
+
+    add_executable(zerodroid_guest_property_contexts_loader_tests
+        tests/guest_property_contexts_loader_tests.cpp
+    )
+    target_link_libraries(zerodroid_guest_property_contexts_loader_tests
+        PRIVATE zerodroid_userspace_engine
+    )
+    target_compile_features(zerodroid_guest_property_contexts_loader_tests PRIVATE cxx_std_17)
+    target_compile_options(zerodroid_guest_property_contexts_loader_tests
+        PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    add_test(
+        NAME zerodroid_guest_property_contexts_loader_tests
+        COMMAND zerodroid_guest_property_contexts_loader_tests
     )
 
     add_executable(zerodroid_guest_property_authorization_policy_tests
