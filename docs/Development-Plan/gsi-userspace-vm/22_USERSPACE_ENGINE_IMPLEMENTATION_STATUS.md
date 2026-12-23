@@ -667,3 +667,32 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - Added tests for visible metadata, malformed booleans, missing link policy, conflicting link policy, and an allow-all cross-namespace dependency.
 - AOSP format references: Bionic `ld.config.format.md` documents `visible`, `allowed_libs`, and `allow_all_shared_libs`; linkerconfig implementation confirms `shared_libs` and allow-all are mutually exclusive.
 - Linux Debug/Release CI must pass before this slice is considered verified. Android NDK/device execution and real GSI linker compatibility remain outstanding.
+
+### 2026-12-23 — Explicit Bionic ASan linker namespace profile
+
+- Added `GuestLinkerSanitizerMode::{None, Address}` to the Guest linker
+  parser options. The default remains `None`; enabling ASan is an explicit
+  Guest runtime-profile decision and is never inferred from the Host process.
+- In `Address` mode, each namespace reads only
+  `asan.search.paths` and `asan.permitted.paths`. In `None` mode it reads
+  only the standard `search.paths` and `permitted.paths`. Missing ASan
+  properties produce empty effective lists; the parser does not silently
+  fall back to non-ASan paths.
+- The selected paths still pass through the same bounded `${LIB}`
+  expansion and canonical absolute-path validation. Namespace visibility,
+  library allowlists and links are unchanged by the sanitizer selection.
+- Added test coverage for ASan path selection, `${LIB}` expansion, and the
+  fail-closed behavior when a namespace has no ASan-specific path properties.
+  Corrected the linkerconfig fixture to declare the framework namespace link
+  that its `allow_all_shared_libs` property configures.
+- AOSP format references:
+  `platform/bionic/linker/ld.config.format.md` documents the standard and
+  ASan search/permitted path pairs. Linkerconfig's namespace implementation
+  emits ASan path lists independently from standard paths.
+- Commits: `09312eb0235f2539b9545bc7484d71cb07cf46c6`,
+  `4cf631abb0b0176c60e6548e70d432a61ce6f2e4`,
+  `bc529e648989164a22faa0715ce44f8a116f20af`.
+- Latest Debug/Release CI must complete successfully before this slice is
+  considered verified. This remains parser/profile selection only; it does
+  not implement ASan shadow memory, runtime interceptors, sanitizer runtime
+  loading or Guest process instrumentation.
