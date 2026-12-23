@@ -2,54 +2,53 @@
 
 ## Scope
 
-The userspace engine now has a bounded parser for the modern Android
-property_contexts declaration format and a separate authorization policy
-that consumes its resolved property contexts.
+The userspace engine contains a bounded parser for modern Android
+property_contexts declarations and a separate authorization policy that
+consumes resolved property contexts.
 
-The parser performs two jobs:
+The parser resolves property names to SELinux property labels and validates
+optional property value types. The authorization adapter compares the
+resolved target context with explicit kernel peer UID, GID, or peer
+security-context allow-lists. It does not load or execute SELinux policy and
+is not a substitute for selinux_check_access() or Android init permission
+checks.
 
-1. Resolve a property name to its declared SELinux property context.
-2. Validate the value against the optional declared property type.
+## AOSP declaration format
 
-The authorization adapter then compares that resolved target context with
-explicitly configured kernel peer UID, GID, or peer security-context allow-lists.
-It does not load or execute SELinux policy and is not a substitute for
-selinux_check_access() or Android init's property permission checks.
+Each non-comment line uses the AOSP format:
 
-## Supported declaration format
+    property_name_prefix security_context [exact] [type]
 
-Each non-comment line must use:
+Without exact, the property name is a prefix. With exact, the entire property
+name must match. The optional type follows the exact marker when one is
+present. Two-column declarations are valid untyped prefix rules.
 
-    property_name security_context exact [type]
-    property_name_prefix security_context prefix [type]
-
-Supported types are string, bool, int, uint, double, and
-enum value1 value2 .... An enum must contain at least one distinct value.
-A declaration without a type maps the property context but does not add a
+Supported scalar types are string, bool, int, uint, double, size, and enum.
+String and enum values must be valid UTF-8; enum values cannot contain
+whitespace. The declaration does not contain a per-property enum allow-list.
+A declaration without a type maps the property context without adding a
 value-type constraint.
 
-The parser deliberately requires the explicit exact or prefix operation.
-It does not accept the legacy two-column form, wildcard expressions, or
-unknown type tokens. Comments begin with #; blank lines are ignored.
+Comments begin with #; blank lines are ignored. Unknown tokens and more than
+four columns are rejected.
 
 Example:
 
-    debug. u:object_r:debug_prop:s0 prefix string
-    debug.db. u:object_r:debuggerd_prop:s0 prefix
+    debug. u:object_r:debug_prop:s0
+    debug.db. u:object_r:debuggerd_prop:s0
     ro.build.type u:object_r:build_prop:s0 exact string
     persist.feature.enabled u:object_r:feature_prop:s0 exact bool
-    persist.feature.mode u:object_r:feature_prop:s0 exact enum on off unknown
+    persist.feature.mode u:object_r:feature_prop:s0 exact enum
 
 ## Resolution
 
-- Exact declarations take precedence over all prefix declarations.
+- Exact declarations take precedence over prefix declarations.
 - When no exact declaration matches, the longest matching prefix wins.
 - An unmapped property has no implicit default context and is denied by the
   context-backed authorization policy.
-- Duplicate declarations with the same match operation and property pattern
-  are rejected. Callers that load multiple partition files must define an
-  explicit merge/override stage; this parser does not silently choose a
-  partition precedence.
+- Duplicate declarations with the same exact/prefix key are rejected.
+- Partition-file merging is a separate operation and must define an explicit
+  conflict policy; this parser does not silently override duplicate entries.
 
 ## Value validation
 
@@ -58,18 +57,19 @@ Example:
 - int: a signed 64-bit decimal integer.
 - uint: an unsigned 64-bit decimal integer.
 - double: a finite, fully parsed floating-point value.
-- enum: an exact match to one of the declared values.
+- size: a non-negative decimal byte count with an optional K/M/G/T/P suffix.
+- enum: one valid UTF-8 token without whitespace.
 
 The parser applies bounded input limits: 1 MiB per input, 16,384 entries,
-4 KiB per line, 96 bytes per property pattern, 256 bytes per context, and
-256 enum values per declaration by default.
+4 KiB per line, 96 bytes per property pattern, and 256 bytes per context by
+default.
 
 ## Authorization
 
 GuestPropertyContextAuthorizationPolicy is constructed with an immutable
 GuestPropertyContexts map and explicit access rules. Each access rule names
-one resolved property context and may contain allowed kernel peer UID, GID, and
-security-context values. A write is allowed when at least one configured
+one resolved property context and may contain allowed kernel peer UID, GID,
+and security-context values. A write is allowed when at least one configured
 principal matches. A rule with all principal lists empty grants nothing.
 
 The policy fails closed for an invalid peer identity, unmapped property,
@@ -80,8 +80,9 @@ invalid-value response.
 PosixGuestPropertyPeerCredentialProvider currently supplies PID, UID, and
 GID through SO_PEERCRED; it does not populate security_context. Therefore
 security-context allow-list entries cannot match until a trusted provider
-obtains that label. UID/GID allow-lists apply to kernel-reported peer credentials and are explicit engine policy, not
-Android SELinux domain authorization.
+obtains that label. UID/GID allow-lists apply to kernel-reported peer
+credentials and are explicit engine policy, not Android SELinux domain
+authorization.
 
 ## Deliberate limitations
 
