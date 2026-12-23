@@ -17,7 +17,7 @@ checks.
 
 Each non-comment line uses the AOSP format:
 
-    property_name_prefix security_context [exact] [type]
+    property_name security_context [exact|prefix] [type]
 
 Without exact, the property name is a prefix. With exact, the entire property
 name must match. The optional type follows the exact marker when one is
