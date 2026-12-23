@@ -28,6 +28,11 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/include/zerodroid/userspace_engine/guest_property_area_image.h` | Owned immutable Bionic `prop_area` image snapshot and `GuestPropertyReader` contract | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_property_area_image.cpp` | Bounded current-layout header/trie/record parser, cycle/BST/resource validation and sorted property lookup | SOURCE-WRITTEN |
 | `userspace-engine/tests/guest_property_area_image_tests.cpp` | Synthetic Bionic binary area fixtures and malformed offset/record/trie rejection tests | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_property_service_protocol.h` | Bionic property set v1/v2 wire contracts, bounded frame limits and version selection | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_property_service_protocol.cpp` | Fixed-width legacy and length-prefixed v2 encoding/decoding with malformed-frame rejection | SOURCE-WRITTEN |
+| `userspace-engine/tests/guest_property_service_protocol_tests.cpp` | v1/v2 framing, compatibility selection, malformed input, limits and client lifecycle tests | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_property_service_client.h` | VM-scoped injected socket transport and GuestPropertyReader facade | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_property_service_client.cpp` | Property set transactions, service error mapping and idempotent close lifecycle | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_process.h` | Process state, snapshot, transactional exec and interpreter ownership API | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_process.cpp` | Candidate executable/interpreter load, bounded PT_INTERP path validation, rollback and disabled execution gate | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
@@ -802,3 +807,10 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - This parser is source-written, not yet CI-verified. It does not implement the Guest property-service Unix-domain socket, SELinux authorization, shared-memory publication or live mutation notifications.
 
 - Follow-up regression correction: `engine_tests.cpp` now expects Bionic's empty `${VNDK_APEX_VER}` substitution to preserve the literal preceding dot; commit: `0dfeee97d4228a79aeb815d58e8e9692104ed202.
+
+## Guest Property Service Protocol
+
+The property service write path is modeled as the AOSP Unix-domain socket protocol, not Binder. Legacy v1 uses command 1 followed by fixed 32-byte property-name and 92-byte property-value fields; v2 uses command 0x00020001 and uint32 length-prefixed name/value byte strings, then reads a uint32 service result. The protocol version is selected from the Guest `ro.property_service.version` value by the caller; no Host property socket or Host property lookup is used.
+
+Reads remain sourced from the Guest's read-only `prop_area` snapshot because Bionic reads properties from the mapped property area while property writes are sent to init over the property service socket. `GuestPropertyServiceClient` therefore composes an injected Guest property snapshot reader with an instance-scoped `GuestPropertySocketTransport`. The transport is responsible for Guest namespace/socket routing and, for legacy v1, treating peer connection close as the acknowledgement. This implementation defines the transport contract; it does not yet provide a concrete Host POSIX socket connector or a complete init property-service daemon.
+
