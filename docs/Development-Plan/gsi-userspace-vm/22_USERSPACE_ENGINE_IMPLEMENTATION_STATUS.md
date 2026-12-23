@@ -837,3 +837,15 @@ Reads remain sourced from the Guest's read-only `prop_area` snapshot because Bio
 - Added daemon tests for default denial, successful policy-gated write, VM isolation, authorization failure and v1 close semantics.
 - Fixed Release-only test defect: side-effecting socket setup/send calls are no longer placed inside `assert()`, which is compiled out under `NDEBUG`.
 - Scope: this is not yet a listening daemon or a full Android init property service. A real socket accept loop, trusted peer-credential acquisition, property_contexts policy, SELinux checks and Guest init integration remain separate work.
+
+
+### 2026-12-23 — Authenticated Guest property peer credentials
+
+- Added `GuestPropertyPeerCredentialProvider` so the socket acceptor obtains identity from the accepted file descriptor rather than from protocol payload fields.
+- Added `PosixGuestPropertyPeerCredentialProvider` using kernel `SO_PEERCRED` to obtain PID, UID and GID. VM instance identity is supplied by the trusted listener/acceptor that owns the Guest endpoint.
+- Invalid descriptors, invalid VM IDs, unavailable `SO_PEERCRED`, and incomplete kernel credential responses fail closed.
+- The provider deliberately leaves `security_context` empty. `SO_PEERCRED` does not establish SELinux identity; a separate platform-specific `SO_PEERSEC` adapter and Guest `property_contexts` policy are still required before allowing property writes.
+- Added socketpair tests comparing returned credentials with kernel process credentials and validating invalid input.
+- This is credential acquisition only, not a complete connection handler or listening daemon. The caller remains responsible for accepting only sockets belonging to the intended Guest namespace and for supplying the corresponding VM instance ID.
+- Source commits: `992ae5c751ac9a575c0c98d1e12bc7b43176fc5b`, `d4867bb63664a1e34a61e4c2795340a43bc1ada4`.
+- Test/CMake commits: `fa29ef81bc0724517662372e7da30602c90dd761`, `26b56b9925827a0053d09f5f20cdfdf782798983`.
