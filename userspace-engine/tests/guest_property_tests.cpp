@@ -20,7 +20,7 @@ void test_initialization_and_read() {
     assert(vndk.ok() && vndk.value == 2U);
     assert(locale.ok() && locale.value == 3U);
 
-    const auto read_sdk = area.read_property("ro.build.version.sdk", 2U);
+    const auto read_sdk = area.read_property("ro.build.version.sdk", 1U);
     assert(!read_sdk.ok());
     assert(read_sdk.error.code == EngineErrorCode::ResourceExhausted);
 
