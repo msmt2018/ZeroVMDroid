@@ -70,11 +70,11 @@ void test_value_types() {
 void test_partition_merge_uses_aosp_order_and_rejects_collisions() {
     const std::vector<GuestPropertyContextPartitionFile> files{
         {GuestPropertyContextPartition::Vendor,
-         "vendor. u:object_r:vendor_prop:s0 prefix string\\n"},
+         "vendor. u:object_r:vendor_prop:s0 prefix string\n"},
         {GuestPropertyContextPartition::Platform,
-         "platform. u:object_r:platform_prop:s0\\n"},
+         "platform. u:object_r:platform_prop:s0\n"},
         {GuestPropertyContextPartition::SystemExt,
-         "system_ext. u:object_r:system_ext_prop:s0\\n"}};
+         "system_ext. u:object_r:system_ext_prop:s0\n"}};
 
     const auto merged = GuestPropertyContexts::parse_partitions(files);
     CHECK(merged.ok());
@@ -84,14 +84,14 @@ void test_partition_merge_uses_aosp_order_and_rejects_collisions() {
 
     const std::vector<GuestPropertyContextPartitionFile> collision{
         {GuestPropertyContextPartition::Platform,
-         "shared. u:object_r:platform_prop:s0\\n"},
+         "shared. u:object_r:platform_prop:s0\n"},
         {GuestPropertyContextPartition::Vendor,
-         "shared. u:object_r:vendor_prop:s0\\n"}};
+         "shared. u:object_r:vendor_prop:s0\n"}};
     CHECK(!GuestPropertyContexts::parse_partitions(collision).ok());
 
     const std::vector<GuestPropertyContextPartitionFile> duplicate_partition{
-        {GuestPropertyContextPartition::Vendor, "vendor. u:object_r:vendor_prop:s0\\n"},
-        {GuestPropertyContextPartition::Vendor, "other. u:object_r:other_prop:s0\\n"}};
+        {GuestPropertyContextPartition::Vendor, "vendor. u:object_r:vendor_prop:s0\n"},
+        {GuestPropertyContextPartition::Vendor, "other. u:object_r:other_prop:s0\n"}};
     CHECK(!GuestPropertyContexts::parse_partitions(duplicate_partition).ok());
 
     GuestPropertyContextParserOptions small_limits{};
