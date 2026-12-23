@@ -1748,6 +1748,8 @@ int main() {
         "namespace.default.isolated = true\n"
         "namespace.default.search.paths = /system/\u0024{LIB}\n"
         "namespace.default.permitted.paths = /system/\u0024{LIB}\n"
+        "namespace.default.asan.search.paths = /data/asan/system/\\u0024{LIB}:/system/\\u0024{LIB}\\n"
+        "namespace.default.asan.permitted.paths = /data/asan/system/\\u0024{LIB}\\n"
         "namespace.default.links = vendor\n"
         "namespace.default.links += apex\n"
         "namespace.default.links += framework\n"
@@ -1787,7 +1789,7 @@ int main() {
     assert(parsed_linker_config.value.namespaces.size() == 4U);
     assert(parsed_linker_config.value.namespaces[0].isolated);
     assert(parsed_linker_config.value.namespaces[0].search_paths[0] == "/system/lib64");
-    assert(parsed_linker_config.value.namespaces[0].linked_namespaces.size() == 2U);
+    assert(parsed_linker_config.value.namespaces[0].linked_namespaces.size() == 3U);
     assert(parsed_linker_config.value.namespaces[0].linked_namespace_libraries.at("vendor").size() == 3U);
     assert(parsed_linker_config.value.namespaces[1].visible);
     assert(parsed_linker_config.value.namespaces[0].linked_namespaces_allow_all_shared_libraries.size() == 1U);
