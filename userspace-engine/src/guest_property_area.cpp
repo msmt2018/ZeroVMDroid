@@ -2,6 +2,7 @@
 
 #include <limits>
 #include <new>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <utility>
