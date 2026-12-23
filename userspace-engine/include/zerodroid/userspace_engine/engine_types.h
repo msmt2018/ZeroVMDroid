@@ -37,7 +37,11 @@ enum class EngineErrorCode : std::uint16_t {
     DescriptorOperationFailed,
     SyscallNotRegistered,
     SyscallHandlerFailed,
-    InternalError
+    InternalError,
+    PermissionDenied,
+    ServiceUnavailable,
+    TransportFailed,
+    IoError
 };
 
 struct EngineError final {
