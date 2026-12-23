@@ -1145,6 +1145,24 @@ int main() {
         address_space,
         namespace_reader).ok());
 
+    GuestObjectGraphOptions noncanonical_namespace_path_options = isolated_namespace_options;
+    noncanonical_namespace_path_options.namespaces[0].search_paths = {"/system//lib64"};
+    GuestObjectGraphLoader noncanonical_namespace_path_loader(noncanonical_namespace_path_options);
+    assert(!noncanonical_namespace_path_loader.load(
+        "/system/bin/namespace-root",
+        dependency_root,
+        address_space,
+        namespace_reader).ok());
+
+    noncanonical_namespace_path_options.namespaces[0].search_paths = {"/system/lib64/"};
+    GuestObjectGraphLoader trailing_separator_namespace_path_loader(
+        noncanonical_namespace_path_options);
+    assert(!trailing_separator_namespace_path_loader.load(
+        "/system/bin/namespace-root",
+        dependency_root,
+        address_space,
+        namespace_reader).ok());
+
     const auto cross_object_root = make_versioned_symbol_relocation_root_aarch64_elf();
     MapGuestFileReader cross_object_reader({
         {"/system/lib64/libdep.so", make_versioned_gnu_hash_aarch64_elf("VER_1")}
