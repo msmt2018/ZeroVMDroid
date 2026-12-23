@@ -21,7 +21,7 @@ public:
         const std::string& name,
         const std::string&) const override {
         return EngineResult<bool>::success(
-            peer.uid == 1000U && name.compare(0U, 4U, "test.") == 0);
+            peer.uid == 1000U && name.compare(0U, 5U, "test.") == 0);
     }
 };
 
