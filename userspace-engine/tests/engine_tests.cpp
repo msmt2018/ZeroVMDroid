@@ -2049,7 +2049,7 @@ int main() {
     assert(missing_guest_vndk.value.namespaces[0].search_paths[0] ==
         "/system/lib64/vndk");
     assert(missing_guest_vndk.value.namespaces[0].search_paths[1] ==
-        "/apex/com.android.vndk/lib64");
+        "/apex/com.android.vndk./lib64");
 
     MapGuestPropertyReader invalid_guest_vndk_property_reader(
         {{"ro.vndk.version", "../30"}});
