@@ -357,12 +357,23 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
             }
             config.visible = visible->second == "true";
         }
-        const bool use_asan_paths =
-            options_.sanitizer_mode == GuestLinkerSanitizerMode::Address;
-        const std::string search_key = prefix +
-            (use_asan_paths ? "asan.search.paths" : "search.paths");
-        const std::string permitted_key = prefix +
-            (use_asan_paths ? "asan.permitted.paths" : "permitted.paths");
+        const char* sanitizer_suffix = "";
+        switch (options_.sanitizer_mode) {
+            case GuestLinkerSanitizerMode::None:
+                sanitizer_suffix = "";
+                break;
+            case GuestLinkerSanitizerMode::Address:
+                sanitizer_suffix = "asan.";
+                break;
+            case GuestLinkerSanitizerMode::HardwareAddress:
+                sanitizer_suffix = "hwasan.";
+                break;
+            default:
+                return EngineResult<GuestLinkerConfig>::failure(
+                    EngineErrorCode::InvalidArgument, "unsupported Guest linker sanitizer mode");
+        }
+        const std::string search_key = prefix + sanitizer_suffix + "search.paths";
+        const std::string permitted_key = prefix + sanitizer_suffix + "permitted.paths";
         auto search = parse_list(properties, search_key, ':', true, options_.library_directory);
         auto permitted = parse_list(properties, permitted_key, ':', true, options_.library_directory);
         auto links = parse_list(properties, prefix + "links", ',', false, options_.library_directory);
