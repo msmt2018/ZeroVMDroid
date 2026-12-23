@@ -1727,6 +1727,11 @@ int main() {
     assert(parsed_linker_config.value.namespaces[0].linked_namespaces.size() == 2U);
     assert(parsed_linker_config.value.namespaces[0].linked_namespace_libraries.at("vendor").size() == 3U);
     assert(parsed_linker_config.value.namespaces[1].search_paths[0] == "/vendor/lib64");
+    auto graph_options = make_guest_object_graph_options(parsed_linker_config.value);
+    assert(graph_options.ok());
+    assert(graph_options.value.default_namespace == "default");
+    assert(graph_options.value.namespaces.size() == 3U);
+    assert(graph_options.value.maximum_objects == 256U);
     const auto missing_linker_section = linker_config_parser.parse_section(
         bionic_linker_config, "missing");
     assert(!missing_linker_section.ok());
