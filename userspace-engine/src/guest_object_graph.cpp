@@ -313,10 +313,10 @@ private:
         }
         std::set<std::string> names;
         for (const GuestLinkerNamespaceConfig& item : namespace_configs_) {
-            if (!valid_namespace_name(item.name) || item.search_paths.empty() ||
+            if (!valid_namespace_name(item.name) ||
                 !names.insert(item.name).second) {
                 return {EngineErrorCode::InvalidArgument,
-                        "Guest linker namespace names must be unique and search paths non-empty"};
+                        "Guest linker namespace names must be unique"};
             }
             if (item.search_paths.size() > 256U || item.linked_namespaces.size() > 64U ||
                 item.linked_namespace_libraries.size() > 64U ||
