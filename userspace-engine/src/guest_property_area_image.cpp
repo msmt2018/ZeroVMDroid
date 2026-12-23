@@ -247,6 +247,7 @@ EngineResult<GuestPropertyAreaImage> GuestPropertyAreaImage::parse(
     GuestPropertyAreaImageOptions options) {
     if (options.maximum_image_bytes < kAreaHeaderBytes ||
         options.maximum_properties == 0U ||
+        options.maximum_trie_nodes == 0U ||
         options.maximum_name_bytes == 0U ||
         options.maximum_value_bytes == 0U ||
         options.maximum_value_bytes >= kPropertyValueBytes) {
@@ -301,6 +302,11 @@ EngineResult<GuestPropertyAreaImage> GuestPropertyAreaImage::parse(
         while (!pending.empty()) {
             PendingNode item = std::move(pending.back());
             pending.pop_back();
+            if (visited_offsets.size() >= options.maximum_trie_nodes) {
+                return EngineResult<GuestPropertyAreaImage>::failure(
+                    EngineErrorCode::ResourceExhausted,
+                    "Bionic property trie node count exceeds configured limit");
+            }
             if (!visited_offsets.insert(item.offset).second) {
                 return EngineResult<GuestPropertyAreaImage>::failure(
                     EngineErrorCode::InvalidArgument,
