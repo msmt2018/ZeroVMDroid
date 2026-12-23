@@ -625,3 +625,22 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
   `96648cfc78a79aebddbb58597fa50cf9e984bd3b`,
   `ed20bf46a645e1cfff585035900c28720e07791a`,
   `f8b2ca0dfeb4a1603974597df1386496fb7a8a4b`.
+
+
+### 2026-12-23 — Guest VFS linkerconfig loading
+
+- Added load_guest_linker_config() to read /linkerconfig/ld.config.txt
+  through the GuestFileReader abstraction only; no Host filesystem fallback
+  or Host path interpretation is introduced.
+- The loader validates the configured Guest absolute path, passes an explicit
+  maximum byte count to the reader, independently rejects an oversized
+  returned buffer, and propagates Guest VFS read errors without rewriting
+  their error codes.
+- Added load_guest_object_graph_options() to connect Guest VFS loading,
+  executable-section selection, parsing and the existing fail-closed graph
+  namespace adapter.
+- Tests cover successful Guest VFS loading, end-to-end graph option creation,
+  missing config, byte-limit enforcement and path traversal rejection.
+- This is parser/loader unit coverage only. It does not yet prove compatibility
+  with real generated linkerconfig files from every Android release, nor does
+  it implement Bionic's complete linker namespace semantics.
