@@ -10,7 +10,8 @@ namespace zerodroid::userspace {
 
 enum class GuestLinkerSanitizerMode {
     None,
-    Address
+    Address,
+    HardwareAddress
 };
 
 struct GuestLinkerConfig final {
