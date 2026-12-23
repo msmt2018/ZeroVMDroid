@@ -40,3 +40,43 @@ tested together.
 
 The engine must never forward an unclassified Guest syscall directly to the
 Host kernel. New syscall support is opt-in through audited handlers.
+
+## Guest Property Service
+
+The Guest property-service path is implemented as layered components:
+
+- `GuestPropertyArea` stores bounded per-VM property values and enforces
+  immutable `ro.*` properties after their first assignment.
+- `GuestPropertyAreaImage` parses the supported current Bionic property-area
+  image layout into an owned immutable snapshot. It is not a live Bionic
+  shared-memory ABI implementation.
+- `GuestPropertyServiceProtocol` encodes and decodes the fixed-width V1 and
+  length-prefixed V2 property-set request formats.
+- `GuestPropertyServiceClient` sends writes through an injected,
+  VM-scoped socket transport and reads from an injected property snapshot.
+- `PosixGuestPropertySocketTransport` connects only to the endpoint supplied
+  by `GuestPropertySocketEndpointProvider`; it has no Host property socket
+  fallback.
+- `GuestPropertyServiceDaemon` dispatches complete requests through an
+  injected authorization policy and property writer. The default policy
+  denies all writes.
+- `PosixGuestPropertyPeerCredentialProvider` obtains PID/UID/GID from
+  `SO_PEERCRED`. SELinux peer security context is not yet provided.
+- `GuestPropertyServiceConnection` handles one already accepted connection,
+  enforces bounded frame sizes and an overall I/O deadline, authenticates the
+  peer, dispatches one request, and writes the V2 response.
+- `GuestPropertyServiceListener` owns a VM-scoped filesystem AF_UNIX listener,
+  bounded pending queue, and fixed worker pool. It closes accepted descriptors
+  and removes only the socket inode it created.
+
+The listener does not create mount namespaces, set socket ownership or SELinux
+labels, implement `property_contexts`, replace Android init, or establish full
+Bionic interoperability. The caller must prepare the Guest endpoint path and
+runtime permissions. Guest UID 0 is not Host root and grants no Host
+capabilities.
+
+Detailed connection contract:
+`docs/development/GUEST_PROPERTY_SERVICE_CONNECTION.md`.
+
+Detailed listener lifecycle and security contract:
+`docs/development/GUEST_PROPERTY_SERVICE_LISTENER.md`.
