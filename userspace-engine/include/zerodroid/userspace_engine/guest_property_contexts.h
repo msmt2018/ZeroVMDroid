@@ -21,6 +21,7 @@ enum class GuestPropertyValueType : std::uint8_t {
     Integer,
     UnsignedInteger,
     Double,
+    Size,
     Enum
 };
 
@@ -29,7 +30,6 @@ struct GuestPropertyContextEntry final {
     std::string security_context;
     GuestPropertyContextMatch match{GuestPropertyContextMatch::Prefix};
     std::optional<GuestPropertyValueType> value_type;
-    std::vector<std::string> enum_values;
 };
 
 struct GuestPropertyContextParserOptions final {
@@ -38,7 +38,6 @@ struct GuestPropertyContextParserOptions final {
     std::size_t maximum_line_bytes{4096U};
     std::size_t maximum_property_name_bytes{96U};
     std::size_t maximum_context_bytes{256U};
-    std::size_t maximum_enum_values{256U};
 };
 
 // Immutable parsed property-to-SELinux-context mapping. This resolves labels
