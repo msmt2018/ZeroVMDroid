@@ -1,7 +1,8 @@
 #include "zerodroid/userspace_engine/guest_linker_config.h"
 
 #include <algorithm>
-#include <charconv>
+#include <cerrno>
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <set>
@@ -539,16 +540,16 @@ EngineResult<GuestLinkerConfig> load_guest_linker_config(
             return EngineResult<GuestLinkerConfig>::failure(
                 EngineErrorCode::InvalidArgument, "Guest target SDK version file is empty");
         }
-        std::uint32_t parsed_version = 0U;
-        const char* begin = normalized_version.data();
-        const char* finish = begin + normalized_version.size();
-        const auto parsed = std::from_chars(begin, finish, parsed_version, 10);
-        if (parsed.ec != std::errc{} || parsed.ptr != finish || parsed_version == 0U ||
-            parsed_version > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+        errno = 0;
+        char* parsed_end = nullptr;
+        const long parsed_version = std::strtol(normalized_version.c_str(), &parsed_end, 10);
+        if (errno == ERANGE || parsed_end == normalized_version.c_str() ||
+            parsed_end == nullptr || *parsed_end != '\0' || parsed_version <= 0L ||
+            parsed_version > static_cast<long>(std::numeric_limits<int>::max())) {
             return EngineResult<GuestLinkerConfig>::failure(
                 EngineErrorCode::InvalidArgument, "Guest target SDK version file is malformed");
         }
-        target_sdk_version = parsed_version;
+        target_sdk_version = static_cast<std::uint32_t>(parsed_version);
     }
 
     auto resolved = parser.parse_for_executable(
