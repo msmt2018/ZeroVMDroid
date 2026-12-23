@@ -4,11 +4,13 @@
 #include <cerrno>
 #include <climits>
 #include <cstdint>
+#include <new>
 #include <poll.h>
 #include <new>
 #include <string>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
 #include <utility>
 #include <vector>
 
@@ -151,7 +153,16 @@ EngineResult<std::vector<std::uint8_t>> read_frame(
         const std::uint32_t command = read_u32(frame.data());
         if (command == kGuestPropertyCommandSetV1) {
             version = GuestPropertyProtocolVersion::LegacyV1;
-            const std::size_t total = 4U + limits.legacy_name_bytes + limits.legacy_value_bytes;
+            if (maximum_message_bytes < 4U ||
+                limits.legacy_name_bytes > maximum_message_bytes - 4U ||
+                limits.legacy_value_bytes >
+                    maximum_message_bytes - 4U - limits.legacy_name_bytes) {
+                return EngineResult<std::vector<std::uint8_t>>::failure(
+                    EngineErrorCode::ResourceExhausted,
+                    "Legacy Guest property frame exceeds connection limit");
+            }
+            const std::size_t total =
+                4U + limits.legacy_name_bytes + limits.legacy_value_bytes;
             if (total > maximum_message_bytes) {
                 return EngineResult<std::vector<std::uint8_t>>::failure(
                     EngineErrorCode::ResourceExhausted,
@@ -202,9 +213,13 @@ EngineResult<std::vector<std::uint8_t>> read_frame(
                 read.error.code, read.error.message);
         }
         const std::uint32_t value_length = read_u32(length_bytes);
+        if (frame.size() > maximum_message_bytes - 4U) {
+            return EngineResult<std::vector<std::uint8_t>>::failure(
+                EngineErrorCode::ResourceExhausted,
+                "Guest property frame exceeds connection limit");
+        }
         const std::size_t current_size = frame.size() + 4U;
         if (value_length > limits.maximum_value_bytes ||
-            current_size > maximum_message_bytes ||
             static_cast<std::size_t>(value_length) > maximum_message_bytes - current_size) {
             return EngineResult<std::vector<std::uint8_t>>::failure(
                 EngineErrorCode::InvalidArgument, "Invalid Guest property value length");
