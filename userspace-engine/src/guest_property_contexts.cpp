@@ -153,6 +153,9 @@ std::optional<GuestPropertyValueType> parse_value_type(const std::string& token)
     if (token == "double") {
         return GuestPropertyValueType::Double;
     }
+    if (token == "size") {
+        return GuestPropertyValueType::Size;
+    }
     if (token == "enum") {
         return GuestPropertyValueType::Enum;
     }
@@ -181,6 +184,31 @@ bool valid_unsigned_integer(const std::string& value) {
     std::uint64_t parsed = 0U;
     stream >> parsed;
     return stream && stream.peek() == std::char_traits<char>::eof();
+}
+
+bool valid_size(const std::string& value) {
+    if (value.empty() || value.front() == '-') {
+        return false;
+    }
+    std::size_t digits = 0U;
+    while (digits < value.size() && value[digits] >= '0' && value[digits] <= '9') {
+        ++digits;
+    }
+    if (digits == 0U) {
+        return false;
+    }
+    if (digits == value.size()) {
+        return valid_unsigned_integer(value);
+    }
+    if (digits + 1U != value.size()) {
+        return false;
+    }
+    const char suffix = value[digits];
+    if (suffix != 'K' && suffix != 'M' && suffix != 'G' &&
+        suffix != 'T' && suffix != 'P') {
+        return false;
+    }
+    return valid_unsigned_integer(value.substr(0U, digits));
 }
 
 bool valid_double(const std::string& value) {
@@ -224,10 +252,11 @@ EngineResult<bool> validate_entry_value(
         case GuestPropertyValueType::Double:
             valid = valid_double(value);
             break;
+        case GuestPropertyValueType::Size:
+            valid = valid_size(value);
+            break;
         case GuestPropertyValueType::Enum:
-            valid = std::find(
-                entry.enum_values.begin(), entry.enum_values.end(), value) !=
-                entry.enum_values.end();
+            valid = valid_utf8(value) && !contains_whitespace_or_control(value);
             break;
     }
 
@@ -253,7 +282,6 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse(
         options.maximum_line_bytes == 0U ||
         options.maximum_property_name_bytes == 0U ||
         options.maximum_context_bytes == 0U ||
-        options.maximum_enum_values == 0U ||
         contents.size() > options.maximum_file_bytes) {
         return EngineResult<GuestPropertyContexts>::failure(
             EngineErrorCode::InvalidArgument,
@@ -289,11 +317,11 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse(
         if (tokens.empty()) {
             continue;
         }
-        if (tokens.size() < 3U) {
+        if (tokens.size() < 2U || tokens.size() > 4U) {
             return EngineResult<GuestPropertyContexts>::failure(
                 EngineErrorCode::InvalidArgument,
                 "Guest property_contexts line " + std::to_string(line_number) +
-                    " requires property, context, and exact/prefix operation");
+                    " must contain property, context, optional exact, and optional type");
         }
         if (entries.size() >= options.maximum_entries) {
             return EngineResult<GuestPropertyContexts>::failure(
@@ -314,19 +342,26 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse(
                     " has an invalid property pattern or security context");
         }
 
-        if (tokens[2U] == "exact") {
-            entry.match = GuestPropertyContextMatch::Exact;
-        } else if (tokens[2U] == "prefix") {
-            entry.match = GuestPropertyContextMatch::Prefix;
-        } else {
-            return EngineResult<GuestPropertyContexts>::failure(
-                EngineErrorCode::InvalidArgument,
-                "Guest property_contexts line " + std::to_string(line_number) +
-                    " must declare exact or prefix matching");
+        std::optional<std::string> type_token;
+        if (tokens.size() >= 3U) {
+            if (tokens[2U] == "exact") {
+                entry.match = GuestPropertyContextMatch::Exact;
+                if (tokens.size() == 4U) {
+                    type_token = tokens[3U];
+                }
+            } else {
+                entry.match = GuestPropertyContextMatch::Prefix;
+                type_token = tokens[2U];
+                if (tokens.size() != 3U) {
+                    return EngineResult<GuestPropertyContexts>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "Guest property_contexts type must follow the optional exact marker");
+                }
+            }
         }
 
-        if (tokens.size() >= 4U) {
-            const auto value_type = parse_value_type(tokens[3U]);
+        if (type_token.has_value()) {
+            const auto value_type = parse_value_type(*type_token);
             if (!value_type.has_value()) {
                 return EngineResult<GuestPropertyContexts>::failure(
                     EngineErrorCode::InvalidArgument,
@@ -334,36 +369,6 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse(
                         " declares an unsupported property value type");
             }
             entry.value_type = value_type;
-            if (*value_type == GuestPropertyValueType::Enum) {
-                if (tokens.size() < 5U ||
-                    tokens.size() - 4U > options.maximum_enum_values) {
-                    return EngineResult<GuestPropertyContexts>::failure(
-                        EngineErrorCode::InvalidArgument,
-                        "Guest property_contexts enum requires a bounded non-empty value list");
-                }
-                for (std::size_t index = 4U; index < tokens.size(); ++index) {
-                    if (tokens[index].find_first_of(" \t\r\n") != std::string::npos ||
-                        tokens[index].find('\0') != std::string::npos ||
-                        !valid_utf8(tokens[index])) {
-                        return EngineResult<GuestPropertyContexts>::failure(
-                            EngineErrorCode::InvalidArgument,
-                            "Guest property_contexts enum value is invalid");
-                    }
-                    if (std::find(
-                            entry.enum_values.begin(),
-                            entry.enum_values.end(),
-                            tokens[index]) != entry.enum_values.end()) {
-                        return EngineResult<GuestPropertyContexts>::failure(
-                            EngineErrorCode::InvalidArgument,
-                            "Guest property_contexts enum contains a duplicate value");
-                    }
-                    entry.enum_values.push_back(tokens[index]);
-                }
-            } else if (tokens.size() != 4U) {
-                return EngineResult<GuestPropertyContexts>::failure(
-                    EngineErrorCode::InvalidArgument,
-                    "Guest property_contexts non-enum type cannot have extra tokens");
-            }
         }
 
         const auto duplicate = std::find_if(
