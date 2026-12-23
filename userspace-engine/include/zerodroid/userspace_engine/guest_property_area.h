@@ -55,9 +55,9 @@ public:
         const std::vector<GuestPropertyUpdate>& updates);
 
     [[nodiscard]] GuestPropertySnapshot snapshot() const;
-    [[nodiscard]] std::uint64_t serial() const noexcept;
-    [[nodiscard]] std::size_t property_count() const noexcept;
-    [[nodiscard]] std::size_t used_bytes() const noexcept;
+    [[nodiscard]] std::uint64_t serial() const;
+    [[nodiscard]] std::size_t property_count() const;
+    [[nodiscard]] std::size_t used_bytes() const;
 
 private:
     [[nodiscard]] bool valid_name(const std::string& name) const noexcept;
