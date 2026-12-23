@@ -1,5 +1,6 @@
 #pragma once
 
+#include "zerodroid/userspace_engine/guest_file_reader.h"
 #include "zerodroid/userspace_engine/guest_object_graph.h"
 
 #include <string>
@@ -42,5 +43,20 @@ public:
 private:
     GuestLinkerConfigOptions options_;
 };
+
+[[nodiscard]] EngineResult<GuestLinkerConfig> load_guest_linker_config(
+    const GuestFileReader& reader,
+    const std::string& executable_path,
+    const GuestLinkerConfigParser& parser,
+    std::size_t maximum_config_bytes = 1024U * 1024U,
+    const std::string& config_path = "/linkerconfig/ld.config.txt");
+
+[[nodiscard]] EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
+    const GuestFileReader& reader,
+    const std::string& executable_path,
+    const GuestLinkerConfigParser& parser,
+    GuestObjectGraphOptions base_options = {},
+    std::size_t maximum_config_bytes = 1024U * 1024U,
+    const std::string& config_path = "/linkerconfig/ld.config.txt");
 
 }  // namespace zerodroid::userspace
