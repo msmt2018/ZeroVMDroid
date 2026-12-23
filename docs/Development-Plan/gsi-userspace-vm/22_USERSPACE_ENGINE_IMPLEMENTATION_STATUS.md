@@ -25,6 +25,9 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/include/zerodroid/userspace_engine/guest_property_area.h` | Bounded per-Guest property store, atomic batches, snapshots and GuestPropertyReader implementation | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_property_area.cpp` | Thread-safe property reads, transactional writes, limits, read-only `ro.*` initialization and serial snapshots | SOURCE-WRITTEN |
 | `userspace-engine/tests/guest_property_tests.cpp` | Property validation, atomicity, capacity, VM isolation and concurrent writer tests | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_property_area_image.h` | Owned immutable Bionic `prop_area` image snapshot and `GuestPropertyReader` contract | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_property_area_image.cpp` | Bounded current-layout header/trie/record parser, cycle/BST/resource validation and sorted property lookup | SOURCE-WRITTEN |
+| `userspace-engine/tests/guest_property_area_image_tests.cpp` | Synthetic Bionic binary area fixtures and malformed offset/record/trie rejection tests | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_process.h` | Process state, snapshot, transactional exec and interpreter ownership API | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_process.cpp` | Candidate executable/interpreter load, bounded PT_INTERP path validation, rollback and disabled execution gate | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
