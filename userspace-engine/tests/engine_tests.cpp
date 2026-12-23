@@ -2067,6 +2067,30 @@ int main() {
     assert(!failed_guest_vndk_read.ok());
     assert(failed_guest_vndk_read.error.code == EngineErrorCode::InternalError);
 
+    MapGuestPropertyReader denied_guest_property_reader(
+        {}, EngineErrorCode::PermissionDenied);
+    const auto denied_guest_vndk_read = load_guest_linker_config(
+        guest_property_linker_reader, denied_guest_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(!denied_guest_vndk_read.ok());
+    assert(denied_guest_vndk_read.error.code == EngineErrorCode::PermissionDenied);
+
+    MapGuestPropertyReader unavailable_guest_property_reader(
+        {}, EngineErrorCode::ServiceUnavailable);
+    const auto unavailable_guest_vndk_read = load_guest_linker_config(
+        guest_property_linker_reader, unavailable_guest_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(!unavailable_guest_vndk_read.ok());
+    assert(unavailable_guest_vndk_read.error.code == EngineErrorCode::ServiceUnavailable);
+
+    MapGuestPropertyReader transport_guest_property_reader(
+        {}, EngineErrorCode::TransportFailed);
+    const auto transport_guest_vndk_read = load_guest_linker_config(
+        guest_property_linker_reader, transport_guest_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(!transport_guest_vndk_read.ok());
+    assert(transport_guest_vndk_read.error.code == EngineErrorCode::TransportFailed);
+
     MapGuestPropertyReader oversized_guest_vndk_property_reader(
         {{"ro.vndk.version", "12345678901234567"}});
     const auto oversized_guest_vndk = load_guest_linker_config(
