@@ -176,6 +176,12 @@ void test_configurable_limits() {
     assert(result.error.code == EngineErrorCode::ResourceExhausted);
 
     options = GuestPropertyAreaImageOptions{};
+    options.maximum_trie_nodes = 2U;
+    result = GuestPropertyAreaImage::parse(make_valid_area(), options);
+    assert(!result.ok());
+    assert(result.error.code == EngineErrorCode::ResourceExhausted);
+
+    options = GuestPropertyAreaImageOptions{};
     options.maximum_image_bytes = 128U;
     result = GuestPropertyAreaImage::parse(make_valid_area(), options);
     assert(!result.ok());
