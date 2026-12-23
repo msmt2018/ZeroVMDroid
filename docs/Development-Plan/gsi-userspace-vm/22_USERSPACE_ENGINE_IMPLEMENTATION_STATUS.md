@@ -22,12 +22,17 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_file_reader.h` | Bounded Guest VFS file-reader interface for interpreter loading | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_property_reader.h` | Instance-scoped Guest Android property reader; no Host property fallback | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_property_area.h` | Bounded per-Guest property store, atomic batches, snapshots and GuestPropertyReader implementation | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_property_area.cpp` | Thread-safe property reads, transactional writes, limits, read-only `ro.*` initialization and serial snapshots | SOURCE-WRITTEN |
+| `userspace-engine/tests/guest_property_tests.cpp` | Property validation, atomicity, capacity, VM isolation and concurrent writer tests | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_process.h` | Process state, snapshot, transactional exec and interpreter ownership API | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_process.cpp` | Candidate executable/interpreter load, bounded PT_INTERP path validation, rollback and disabled execution gate | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_initial_stack.cpp` | 16-byte aligned stack layout and OS-random AT_RANDOM | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_linker.h` | Dynamic metadata and symbol resolver contract | SOURCE-WRITTEN |
-| `userspace-engine/src/guest_linker.cpp` | Overflow-checked dynamic addresses, readable/writable PT_LOAD enforcement, bounded SysV hash/symbol lookup, REL/RELR rejection, staged AArch64 RELA relocation with overlap checks | SOURCE-WRITTEN |\n| `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h` | Bounded object graph, dependency indices, resource limits and configured Guest library search paths | SOURCE-WRITTEN |\n| `userspace-engine/src/guest_object_graph.cpp` | Recursive DT_NEEDED loading, path confinement, object de-duplication, cycle termination and candidate-graph rollback | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_linker.cpp` | Overflow-checked dynamic addresses, readable/writable PT_LOAD enforcement, bounded SysV hash/symbol lookup, REL/RELR rejection, staged AArch64 RELA relocation with overlap checks | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_object_graph.h` | Bounded object graph, dependency indices, resource limits and configured Guest library search paths | SOURCE-WRITTEN |
+| `userspace-engine/src/guest_object_graph.cpp` | Recursive DT_NEEDED loading, path confinement, object de-duplication, cycle termination and candidate-graph rollback | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/runtime_instance.h` | Runtime configuration and lifecycle API | SOURCE-WRITTEN |
 | `userspace-engine/src/runtime_instance.cpp` | Runtime state transitions and FD cleanup | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/syscall_dispatcher.h` | Explicit Guest syscall handler registry | SOURCE-WRITTEN |
@@ -137,7 +142,8 @@ tested.
 | GitHub Actions run 16 | SUCCESS; Linux CI completed |
 | GitHub Actions run 21 (commit ccccae280f6d11f94ebd7244e5bc1987fb97875e) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest linker source changes | SOURCE-WRITTEN; hardened dynamic address arithmetic, readable/writable PT_LOAD enforcement, bounded symbol table reads, explicit REL/RELR and Android packed relocation rejection, staged writes and overlap rejection; Runs 50833596938, 50833575720 SUCCESS |
-| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; Run 50833415534 SUCCESS |\n| Guest object graph | SOURCE-WRITTEN; bounded DT_NEEDED DFS, configured library paths, path validation, de-duplication, cycle termination, per-object/total/depth/object-count limits and candidate rollback; API/loader CI SUCCESS, test run 50840655949 failed on helper declaration order and later declaration fix run 50840679121 SUCCESS |
+| Guest process lifecycle | SOURCE-WRITTEN; transactional executable/interpreter image replacement, bounded PT_INTERP reader, parent-traversal path rejection and fail-closed execution gate; Run 50833415534 SUCCESS |
+| Guest object graph | SOURCE-WRITTEN; bounded DT_NEEDED DFS, configured library paths, path validation, de-duplication, cycle termination, per-object/total/depth/object-count limits and candidate rollback; API/loader CI SUCCESS, test run 50840655949 failed on helper declaration order and later declaration fix run 50840679121 SUCCESS |
 | Guest initial-stack changes (Run 21) | SUCCESS; Linux Debug/Release and CTest passed |
 | Guest Process baseline (Run 50831782227, commit 14bceb4b) | SUCCESS; Linux Debug/Release and CTest passed |
 | Local Linux build | Not performed |
@@ -744,6 +750,18 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - The resolved target SDK version is retained in `GuestLinkerConfig::target_sdk_version` and expands `${SDK_VER}` in namespace search/permitted paths. Config sections without the opt-in do not read `.version`.
 - Tests cover explicit version 33, fallback API 35, absent fallback, malformed and empty files, oversized input, and path expansion.
 - This remains linkerconfig metadata/path selection; it does not yet set Android framework compatibility state or implement target-SDK-dependent syscall/property behavior.
+### 2026-12-23 — Bounded Guest property area model
+
+- Added `GuestPropertyArea`, an in-process, per-instance property store implementing `GuestPropertyReader`. Each Guest VM owns its own instance; no global current-VM pointer or Host property lookup is used.
+- Reads use shared locking. Writes use exclusive locking and copy-on-write candidate maps, so a multi-property update is committed atomically or rejected without partial mutation.
+- Property updates are bounded by configurable property count, aggregate storage bytes, name length and value length. Names reject invalid characters, empty segments and embedded separators; values reject embedded NUL.
+- `ro.*` properties are one-time initialization values and cannot be set again. Each successful non-empty batch increments one monotonic serial. Snapshots capture serial and sorted key/value pairs under one shared lock.
+- Tests cover read limits, missing/invalid properties, atomic batch rollback, read-only property enforcement, byte/count limits, independent Guest instances, concurrent writers and consistent snapshots.
+- Important compatibility boundary: this is the engine's storage model, not the Android Bionic `prop_area` shared-memory wire format. Android's property trie/record layout, mapped read-only area, property-info area, Binder property service, authorization and SELinux policy are not implemented by this slice.
+- Source commits: `bc37bb1b82b476eaf0c9f468d4b83955e6689c51`, `20c22aefe7ecbe371899e759afab6934ec94d575`, `70cae0cb455fcb09885bbd793f8071a332961df9`, `c0b25e689f962ed563f4abca55ef0c4a51854b12`, `11934c63a052e19a187df53a5cac972f7a644df1`.
+- Test/build commits: `ba7a300b05b485eadaca510fa13c529f777a9a0b`, `91d8148d80bdeec5e325f2d419952dcec63285db`, `f35be17674f1b7d79e053319b5d2ee3a1c0e0df1`.
+- Linux C++17 Debug/Release CI is pending. Android NDK/device and real Guest property-service integration remain unverified.
+
 ### 2026-12-23 — Guest property service input for Bionic VNDK linker paths
 
 - Added `GuestPropertyReader` as an instance-scoped abstraction for reading Guest Android properties. Its contract explicitly forbids consulting Host Android properties; missing values use `FileNotFound`, while transport, permission and initialization failures preserve their error codes.
