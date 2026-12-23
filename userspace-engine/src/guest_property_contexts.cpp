@@ -395,6 +395,58 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse(
         GuestPropertyContexts(std::move(entries)));
 }
 
+EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse_partitions(
+    const std::vector<GuestPropertyContextPartitionFile>& partition_files,
+    const GuestPropertyContextParserOptions options) {
+    if (partition_files.empty() || options.maximum_file_bytes == 0U) {
+        return EngineResult<GuestPropertyContexts>::failure(
+            EngineErrorCode::InvalidArgument,
+            "Guest property_contexts partition input is empty or limits are invalid");
+    }
+
+    std::vector<const GuestPropertyContextPartitionFile*> ordered;
+    ordered.reserve(partition_files.size());
+    for (const GuestPropertyContextPartitionFile& file : partition_files) {
+        ordered.push_back(&file);
+    }
+    std::sort(
+        ordered.begin(),
+        ordered.end(),
+        [](const GuestPropertyContextPartitionFile* left,
+           const GuestPropertyContextPartitionFile* right) {
+            return static_cast<std::uint8_t>(left->partition) <
+                static_cast<std::uint8_t>(right->partition);
+        });
+
+    for (std::size_t index = 1U; index < ordered.size(); ++index) {
+        if (ordered[index - 1U]->partition == ordered[index]->partition) {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::InvalidArgument,
+                "Guest property_contexts contains more than one file for a partition");
+        }
+    }
+
+    std::string combined;
+    for (const GuestPropertyContextPartitionFile* file : ordered) {
+        if (file->contents.size() > options.maximum_file_bytes - combined.size()) {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::ResourceExhausted,
+                "Combined Guest property_contexts partition files exceed the configured limit");
+        }
+        combined.append(file->contents.data(), file->contents.size());
+        if (!combined.empty() && combined.back() != '\n') {
+            if (combined.size() >= options.maximum_file_bytes) {
+                return EngineResult<GuestPropertyContexts>::failure(
+                    EngineErrorCode::ResourceExhausted,
+                    "Combined Guest property_contexts partition files exceed the configured limit");
+            }
+            combined.push_back('\n');
+        }
+    }
+
+    return parse(combined, options);
+}
+
 EngineResult<GuestPropertyContextEntry> GuestPropertyContexts::resolve(
     const std::string& property_name) const {
     if (property_name.empty() || property_name.find('\0') != std::string::npos) {
