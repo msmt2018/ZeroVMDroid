@@ -68,12 +68,19 @@ The Guest property-service path is implemented as layered components:
 - `GuestPropertyServiceListener` owns a VM-scoped filesystem AF_UNIX listener,
   bounded pending queue, and fixed worker pool. It closes accepted descriptors
   and removes only the socket inode it created.
+- `GuestPropertyContexts` parses bounded modern Android property_contexts
+  declarations, resolves exact/longest-prefix labels, and validates optional
+  bool/int/uint/double/enum/string value constraints.
+- `GuestPropertyContextAuthorizationPolicy` applies explicit per-context
+  Guest UID/GID/security-context allow-lists and denies unmapped properties.
+  It is an application-level allow-list, not SELinux enforcement.
 
 The listener does not create mount namespaces, set socket ownership or SELinux
-labels, implement `property_contexts`, replace Android init, or establish full
-Bionic interoperability. The caller must prepare the Guest endpoint path and
-runtime permissions. Guest UID 0 is not Host root and grants no Host
-capabilities.
+labels, replace Android init, or establish full Bionic interoperability. The
+caller must prepare the Guest endpoint path and runtime permissions. Guest UID
+0 is not Host root and grants no Host capabilities. The property-context
+parser and allow-list adapter do not enforce SELinux; see
+`docs/development/GUEST_PROPERTY_CONTEXTS.md`.
 
 Detailed connection contract:
 `docs/development/GUEST_PROPERTY_SERVICE_CONNECTION.md`.
