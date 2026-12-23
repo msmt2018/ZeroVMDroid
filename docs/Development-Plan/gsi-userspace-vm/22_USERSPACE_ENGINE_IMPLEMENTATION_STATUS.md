@@ -696,3 +696,30 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
   considered verified. This remains parser/profile selection only; it does
   not implement ASan shadow memory, runtime interceptors, sanitizer runtime
   loading or Guest process instrumentation.
+
+### 2026-12-23 — Explicit Bionic HWASan linker namespace profile
+
+- Extended `GuestLinkerSanitizerMode` with `HardwareAddress`.
+- The parser selects `namespace.<name>.hwasan.search.paths` and
+  `namespace.<name>.hwasan.permitted.paths` only when the Guest runtime
+  explicitly selects HWASan. The normal and ASan modes continue to select
+  their own property pairs without merging path lists.
+- HWASan selection is a path-configuration feature only. It does not imply
+  that the Host CPU, Guest runtime, compiler instrumentation, HWASan runtime,
+  tagged-address ABI, or memory-tagging support is available.
+- Tests cover HWASan path precedence and `${LIB}` expansion for the ARM64
+  `lib64` profile.
+- AOSP references:
+  - `linker/linker_config.cpp` selects the `.asan` or `.hwasan` property
+    prefix based on the active linker sanitizer mode.
+  - `linker/linker.cpp` defines HWASan default paths only for AArch64.
+  - `linker_config_test.cpp` includes generated HWASan namespace path
+    properties.
+- Sources:
+  https://android.googlesource.com/platform/bionic/+/master/linker/linker_config.cpp
+  https://android.googlesource.com/platform/bionic/+/master/linker/linker.cpp
+  https://android.googlesource.com/platform/bionic/+/refs/heads/android14-security-release/linker/linker_config_test.cpp
+- Commits: `d418dbc43be14c39e826a50e45c492d1cb89461e`,
+  `f6076148f8ce5f2b44a2cbff451f0b54e4941a49`,
+  `ae00644dcdb602d7cc7f259eab39b3862773aa12`,
+  `2f7723fbaef53bb86287dd927320aa5a8e94ca1d`.
