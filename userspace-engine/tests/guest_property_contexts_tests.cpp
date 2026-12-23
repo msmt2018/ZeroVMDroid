@@ -23,7 +23,7 @@ const char* kValidContexts =
 void test_parse_and_precedence() {
     const auto parsed = GuestPropertyContexts::parse(kValidContexts);
     CHECK(parsed.ok());
-    CHECK(parsed.value.entries().size() == 7U);
+    CHECK(parsed.value.entries().size() == 8U);
 
     const auto exact = parsed.value.resolve("ro.build.type");
     CHECK(exact.ok());
@@ -36,6 +36,8 @@ void test_parse_and_precedence() {
     const auto general_prefix = parsed.value.resolve("debug.render.engine");
     CHECK(general_prefix.ok());
     CHECK(general_prefix.value.security_context == "u:object_r:debug_prop:s0");
+
+    CHECK(parsed.value.resolve("ctl.interface_restart$android.hardware.dumpstate").ok());
 }
 
 void test_value_types() {
@@ -51,6 +53,7 @@ void test_value_types() {
     CHECK(parsed.value.validate_value("persist.feature.mode", "on").ok());
     CHECK(parsed.value.validate_value("persist.feature.mode", "any_utf8_token").ok());
     CHECK(!parsed.value.validate_value("persist.feature.mode", "two words").ok());
+    CHECK(!parsed.value.validate_value("persist.feature.mode", "").ok());
     CHECK(!parsed.value.validate_value("unmapped.property", "x").ok());
 
     const std::string invalid_utf8("\xC0\xAF", 2U);
