@@ -387,11 +387,13 @@ private:
             return std::nullopt;
         }
         const auto own = soname_indices_.find({requester_namespace, soname});
-        if (own != soname_indices_.end()) {
+        if (own != soname_indices_.end() && namespace_allows_library(*requester, soname)) {
             return own->second;
         }
         for (const std::string& linked_name : requester->linked_namespaces) {
             if (!namespace_exports_library(*requester, linked_name, soname)) continue;
+            const GuestLinkerNamespaceConfig* linked_namespace = find_namespace(linked_name);
+            if (linked_namespace == nullptr || !namespace_allows_library(*linked_namespace, soname)) continue;
             const auto linked = soname_indices_.find({linked_name, soname});
             if (linked != soname_indices_.end()) return linked->second;
         }
