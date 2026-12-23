@@ -743,3 +743,12 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - The resolved target SDK version is retained in `GuestLinkerConfig::target_sdk_version` and expands `${SDK_VER}` in namespace search/permitted paths. Config sections without the opt-in do not read `.version`.
 - Tests cover explicit version 33, fallback API 35, absent fallback, malformed and empty files, oversized input, and path expansion.
 - This remains linkerconfig metadata/path selection; it does not yet set Android framework compatibility state or implement target-SDK-dependent syscall/property behavior.
+### 2026-12-23 — Bionic VNDK linker path variables
+
+- `GuestLinkerConfigOptions::vndk_version` accepts the raw Guest `ro.vndk.version` value. It is explicit Guest metadata; the parser never reads Host system properties or guesses a version from the Host.
+- `${VNDK_VER}` expands to `-<version>` and `${VNDK_APEX_VER}` expands to `v<version>`. An absent value or `current` expands to an empty string, matching Bionic's `Config::get_vndk_version_string()` behavior.
+- The supplied value is restricted to a bounded decimal version (or `current`) before it can participate in a Guest path. Both search and permitted paths use the same substitutions before canonical-path validation.
+- Tests cover numeric expansion, the empty/current behavior, and rejection of path-injection values.
+- AOSP references: Bionic obtains `ro.vndk.version` from the Guest property service, skips empty/`current` values, and prefixes the other values with the requested delimiter: `-` for VNDK and `v` for VNDK APEX.
+- This parser option is not yet wired to a Guest Android property service. The image/property metadata ingestion layer must supply the value before parsing. It does not synthesize VNDK metadata from partition names.
+- Source: https://android.googlesource.com/platform/bionic/+/7123abff5170eea24a895e673562815a11fa53ca/linker/linker_config.cpp
