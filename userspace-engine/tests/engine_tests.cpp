@@ -1711,6 +1711,7 @@ int main() {
         "namespace.default.links += apex\n"
         "namespace.default.link.vendor.shared_libs = libc.so\n"
         "namespace.default.link.vendor.shared_libs += libm.so:libdl.so\n"
+        "namespace.default.link.apex.shared_libs = libart.so\n"
         "namespace.vendor.isolated = true\n"
         "namespace.vendor.search.paths = /vendor/\u0024{LIB}\n"
         "namespace.vendor.permitted.paths = /vendor/\u0024{LIB}\n"
