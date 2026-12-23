@@ -86,7 +86,7 @@ void test_atomic_batch_and_read_only_properties() {
 void test_value_and_area_limits() {
     GuestPropertyAreaOptions options;
     options.maximum_properties = 2U;
-    options.maximum_total_bytes = 40U;
+    options.maximum_total_bytes = 30U;
     options.maximum_name_bytes = 20U;
     options.maximum_value_bytes = 8U;
     GuestPropertyArea area(options);
