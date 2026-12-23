@@ -477,7 +477,7 @@ public:
         const auto found = files_.find(absolute_guest_path);
         if (found == files_.end()) {
             return EngineResult<std::vector<std::uint8_t>>::failure(
-                EngineErrorCode::InvalidState, "Guest file does not exist");
+                EngineErrorCode::FileNotFound, "Guest file does not exist");
         }
         if (found->second.size() > maximum_bytes) {
             return EngineResult<std::vector<std::uint8_t>>::failure(
@@ -1857,11 +1857,14 @@ int main() {
     const std::vector<std::uint8_t> linker_config_bytes(
         bionic_linker_config.begin(), bionic_linker_config.end());
     MapGuestFileReader linker_config_reader({
-        {"/linkerconfig/ld.config.txt", linker_config_bytes}
+        {"/linkerconfig/ld.config.txt", linker_config_bytes},
+        {"/system/bin/.version", std::vector<std::uint8_t>{'3', '5', '\n'}}
     });
     const auto loaded_linker_config = load_guest_linker_config(
         linker_config_reader, "/system/bin/app_process64", linker_config_parser);
     assert(loaded_linker_config.ok());
+    assert(loaded_linker_config.value.enable_target_sdk_version);
+    assert(loaded_linker_config.value.target_sdk_version == 35U);
     const auto loaded_graph_options = load_guest_object_graph_options(
         linker_config_reader, "/system/bin/app_process64", linker_config_parser);
     assert(loaded_graph_options.ok());
@@ -1870,6 +1873,60 @@ int main() {
     const auto missing_guest_linker_config = load_guest_linker_config(
         missing_dependency_reader, "/system/bin/app_process64", linker_config_parser);
     assert(!missing_guest_linker_config.ok());
+    const std::string sdk_linker_config =
+        "dir.sdk = /system/bin\\n"
+        "[sdk]\\n"
+        "enable.target.sdk.version = true\\n"
+        "namespace.default.search.paths = /system/${SDK_VER}/lib64\\n"
+        "namespace.default.permitted.paths = /system/${SDK_VER}/lib64\\n";
+    const std::vector<std::uint8_t> sdk_linker_config_bytes(
+        sdk_linker_config.begin(), sdk_linker_config.end());
+    MapGuestFileReader sdk_version_reader({
+        {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes},
+        {"/system/bin/.version", std::vector<std::uint8_t>{'3', '3', '\\n'}}
+    });
+    const auto sdk_version_config = load_guest_linker_config(
+        sdk_version_reader, "/system/bin/app", linker_config_parser);
+    assert(sdk_version_config.ok());
+    assert(sdk_version_config.value.target_sdk_version == 33U);
+    assert(sdk_version_config.value.namespaces[0].search_paths[0] ==
+        "/system/33/lib64");
+
+    MapGuestFileReader sdk_version_fallback_reader({
+        {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes}
+    });
+    const auto sdk_version_fallback = load_guest_linker_config(
+        sdk_version_fallback_reader, "/system/bin/app", linker_config_parser,
+        1024U * 1024U, "/linkerconfig/ld.config.txt", 35U);
+    assert(sdk_version_fallback.ok());
+    assert(sdk_version_fallback.value.target_sdk_version == 35U);
+    assert(sdk_version_fallback.value.namespaces[0].search_paths[0] ==
+        "/system/35/lib64");
+    const auto missing_sdk_fallback = load_guest_linker_config(
+        sdk_version_fallback_reader, "/system/bin/app", linker_config_parser);
+    assert(!missing_sdk_fallback.ok());
+
+    MapGuestFileReader malformed_sdk_version_reader({
+        {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes},
+        {"/system/bin/.version", std::vector<std::uint8_t>{'3', '3', 'x'}}
+    });
+    assert(!load_guest_linker_config(
+        malformed_sdk_version_reader, "/system/bin/app", linker_config_parser).ok());
+    MapGuestFileReader empty_sdk_version_reader({
+        {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes},
+        {"/system/bin/.version", std::vector<std::uint8_t>{}}
+    });
+    assert(!load_guest_linker_config(
+        empty_sdk_version_reader, "/system/bin/app", linker_config_parser).ok());
+    MapGuestFileReader oversized_sdk_version_reader({
+        {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes},
+        {"/system/bin/.version", std::vector<std::uint8_t>(65U, '1')}
+    });
+    const auto oversized_sdk_version = load_guest_linker_config(
+        oversized_sdk_version_reader, "/system/bin/app", linker_config_parser);
+    assert(!oversized_sdk_version.ok());
+    assert(oversized_sdk_version.error.code == EngineErrorCode::ResourceExhausted);
+
     const auto oversized_guest_linker_config = load_guest_linker_config(
         linker_config_reader, "/system/bin/app_process64", linker_config_parser, 8U);
     assert(!oversized_guest_linker_config.ok());
