@@ -754,12 +754,13 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 
 - Added `GuestPropertyArea`, an in-process, per-instance property store implementing `GuestPropertyReader`. Each Guest VM owns its own instance; no global current-VM pointer or Host property lookup is used.
 - Reads use shared locking. Writes use exclusive locking and copy-on-write candidate maps, so a multi-property update is committed atomically or rejected without partial mutation.
-- Property updates are bounded by configurable property count, aggregate storage bytes, name length and value length. Names reject invalid characters, empty segments and embedded separators; values reject embedded NUL.
+- Property updates are bounded by configurable property count, aggregate storage bytes, batch size, name length and value length. Names reject invalid characters, empty segments and embedded separators; values reject embedded NUL. Default value storage permits at most 91 bytes plus the terminating NUL, consistent with Bionic's `PROP_VALUE_MAX` of 92.
+- `EngineErrorCode` now distinguishes `PermissionDenied`, `ServiceUnavailable`, `TransportFailed` and `IoError`; linkerconfig loading propagates Guest property-service errors without collapsing them into missing-property results.
 - `ro.*` properties are one-time initialization values and cannot be set again. Each successful non-empty batch increments one monotonic serial. Snapshots capture serial and sorted key/value pairs under one shared lock.
 - Tests cover read limits, missing/invalid properties, atomic batch rollback, read-only property enforcement, byte/count limits, independent Guest instances, concurrent writers and consistent snapshots.
 - Important compatibility boundary: this is the engine's storage model, not the Android Bionic `prop_area` shared-memory wire format. Android's property trie/record layout, mapped read-only area, property-info area, Binder property service, authorization and SELinux policy are not implemented by this slice.
-- Source commits: `bc37bb1b82b476eaf0c9f468d4b83955e6689c51`, `20c22aefe7ecbe371899e759afab6934ec94d575`, `70cae0cb455fcb09885bbd793f8071a332961df9`, `c0b25e689f962ed563f4abca55ef0c4a51854b12`, `11934c63a052e19a187df53a5cac972f7a644df1`.
-- Test/build commits: `ba7a300b05b485eadaca510fa13c529f777a9a0b`, `91d8148d80bdeec5e325f2d419952dcec63285db`, `f35be17674f1b7d79e053319b5d2ee3a1c0e0df1`.
+- Source commits: `bc37bb1b82b476eaf0c9f468d4b83955e6689c51`, `20c22aefe7ecbe371899e759afab6934ec94d575`, `70cae0cb455fcb09885bbd793f8071a332961df9`, `c0b25e689f962ed563f4abca55ef0c4a51854b12`, `11934c63a052e19a187df53a5cac972f7a644df1`, `e43745ad3115d34154ad2b4ee2f47e0df5c45f14`, `780591198bf2c07fe46d9541c513f1ca72977129`.
+- Test/build commits: `ba7a300b05b485eadaca510fa13c529f777a9a0b`, `91d8148d80bdeec5e325f2d419952dcec63285db`, `f35be17674f1b7d79e053319b5d2ee3a1c0e0df1`, `f2f64ba9bcb8c2fc5fe861ddac402c300eceb31b`.
 - Linux C++17 Debug/Release CI is pending. Android NDK/device and real Guest property-service integration remain unverified.
 
 ### 2026-12-23 — Guest property service input for Bionic VNDK linker paths
