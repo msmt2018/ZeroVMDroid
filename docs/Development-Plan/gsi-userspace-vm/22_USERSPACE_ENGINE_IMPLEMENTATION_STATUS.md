@@ -651,6 +651,9 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - Added parsing for `namespace.<name>.allowed_libs`, the current Bionic property that restricts libraries loadable from a namespace, and deprecated `whitelisted` compatibility.
 - A namespace may declare only one of the two properties. The parser rejects conflicting declarations; an explicitly present empty list remains distinguishable from an absent property.
 - Extended `GuestLinkerNamespaceConfig` with an explicit-presence bit and bounded allowlist. `GuestObjectGraphLoader` validates names and rejects dependency reads not present in the target namespace allowlist before accessing Guest VFS.
-- Tests cover current and deprecated property parsing and conflicting declarations. Dedicated graph-level allow/deny fixtures and Android NDK/device validation remain pending.
+- Tests cover current and deprecated property parsing, conflicting declarations, linked-namespace allow/deny behavior, and empty allowlist denial. SONAME reuse also checks the target namespace allowlist.
+- Code commits: `aa99fd9476b744c4d70dc4f7bdbe85added9325f`, `176c89dc1ee152eb549a1e9844270dafdd0eb568`, `dca6ff9a8b0c8395c1e41bbd99087b2a4e2e7bbc`, `ee68591ae6b43f020778eae7b4d797535155347e`.
+- Test commits: `d8cc01d2e5ada81d936819f3fef1a6f35c8a2035`, `dc4d835c1eef8fc593acbcb00b6cbf469b571e86`.
+- Android NDK/device validation remains pending.
 - AOSP format reference: `ld.config.format.md` documents `allowed_libs` as current and `whitelisted` as deprecated. Full Bionic `dlopen` pathname parity is not claimed.
-- Commit and CI status are pending.
+- CI runs for the source/test commits are queued or running; Debug/Release completion is not yet confirmed.
