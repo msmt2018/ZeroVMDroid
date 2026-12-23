@@ -360,4 +360,45 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
     return EngineResult<GuestLinkerConfig>::success(std::move(result));
 }
 
+EngineResult<GuestLinkerConfig> load_guest_linker_config(
+    const GuestFileReader& reader,
+    const std::string& executable_path,
+    const GuestLinkerConfigParser& parser,
+    std::size_t maximum_config_bytes,
+    const std::string& config_path) {
+    if (!valid_absolute_path(config_path) || maximum_config_bytes == 0U) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::InvalidArgument,
+            "invalid Guest linker config path or byte limit");
+    }
+    auto file = reader.read_file(config_path, maximum_config_bytes);
+    if (!file.ok()) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            file.error.code, file.error.message);
+    }
+    if (file.value.size() > maximum_config_bytes) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::ResourceExhausted,
+            "Guest linker config reader exceeded requested byte limit");
+    }
+    const std::string contents(file.value.begin(), file.value.end());
+    return parser.parse_for_executable(contents, executable_path);
+}
+
+EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
+    const GuestFileReader& reader,
+    const std::string& executable_path,
+    const GuestLinkerConfigParser& parser,
+    GuestObjectGraphOptions base_options,
+    std::size_t maximum_config_bytes,
+    const std::string& config_path) {
+    auto config = load_guest_linker_config(
+        reader, executable_path, parser, maximum_config_bytes, config_path);
+    if (!config.ok()) {
+        return EngineResult<GuestObjectGraphOptions>::failure(
+            config.error.code, config.error.message);
+    }
+    return make_guest_object_graph_options(config.value, std::move(base_options));
+}
+
 }  // namespace zerodroid::userspace
