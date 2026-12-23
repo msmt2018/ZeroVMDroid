@@ -23,6 +23,10 @@ struct GuestLinkerConfigOptions final {
 };
 
 // Parses the generated Bionic ld.config.txt format, not linker.config.json/pb.
+[[nodiscard]] EngineResult<GuestObjectGraphOptions> make_guest_object_graph_options(
+    const GuestLinkerConfig& config,
+    GuestObjectGraphOptions base_options = {});
+
 class GuestLinkerConfigParser final {
 public:
     explicit GuestLinkerConfigParser(GuestLinkerConfigOptions options = {});
