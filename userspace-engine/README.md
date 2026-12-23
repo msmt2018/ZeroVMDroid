@@ -72,7 +72,7 @@ The Guest property-service path is implemented as layered components:
   declarations, resolves exact/longest-prefix labels, and validates optional
   bool/int/uint/double/enum/string value constraints.
 - `GuestPropertyContextAuthorizationPolicy` applies explicit per-context
-  Guest UID/GID/security-context allow-lists and denies unmapped properties.
+  kernel peer UID/GID/security-context allow-lists and denies unmapped properties.
   It is an application-level allow-list, not SELinux enforcement.
 
 The listener does not create mount namespaces, set socket ownership or SELinux
