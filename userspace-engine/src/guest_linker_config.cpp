@@ -203,6 +203,46 @@ EngineResult<std::vector<std::string>> parse_list(
 
 }  // namespace
 
+EngineResult<GuestObjectGraphOptions> make_guest_object_graph_options(
+    const GuestLinkerConfig& config,
+    GuestObjectGraphOptions base_options) {
+    if (config.section_name.empty() || config.default_namespace.empty() ||
+        config.namespaces.empty() || config.namespaces.size() > 64U) {
+        return EngineResult<GuestObjectGraphOptions>::failure(
+            EngineErrorCode::InvalidArgument, "invalid parsed Guest linker config model");
+    }
+    std::set<std::string> names;
+    bool has_default = false;
+    for (const GuestLinkerNamespaceConfig& name_space : config.namespaces) {
+        if (!valid_name(name_space.name) || !names.insert(name_space.name).second) {
+            return EngineResult<GuestObjectGraphOptions>::failure(
+                EngineErrorCode::InvalidArgument, "invalid or duplicate namespace in linker config model");
+        }
+        has_default = has_default || name_space.name == config.default_namespace;
+    }
+    if (!has_default) {
+        return EngineResult<GuestObjectGraphOptions>::failure(
+            EngineErrorCode::InvalidArgument, "default namespace is missing from linker config model");
+    }
+    for (const GuestLinkerNamespaceConfig& name_space : config.namespaces) {
+        for (const std::string& target : name_space.linked_namespaces) {
+            if (names.find(target) == names.end() || target == name_space.name) {
+                return EngineResult<GuestObjectGraphOptions>::failure(
+                    EngineErrorCode::InvalidArgument, "namespace link targets missing or self namespace");
+            }
+            const auto exports = name_space.linked_namespace_libraries.find(target);
+            if (exports == name_space.linked_namespace_libraries.end() || exports->second.empty()) {
+                return EngineResult<GuestObjectGraphOptions>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "linked namespace requires an explicit non-empty shared library allowlist");
+            }
+        }
+    }
+    base_options.default_namespace = config.default_namespace;
+    base_options.namespaces = config.namespaces;
+    return EngineResult<GuestObjectGraphOptions>::success(std::move(base_options));
+}
+
 GuestLinkerConfigParser::GuestLinkerConfigParser(GuestLinkerConfigOptions options)
     : options_(std::move(options)) {}
 
