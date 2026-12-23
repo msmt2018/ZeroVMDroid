@@ -106,6 +106,12 @@ bool valid_security_context(
         return false;
     }
 
+    for (const char raw_character : value) {
+        if (static_cast<unsigned char>(raw_character) > 0x7eU) {
+            return false;
+        }
+    }
+
     std::size_t separators = 0U;
     std::size_t component_start = 0U;
     for (std::size_t index = 0U; index <= value.size(); ++index) {
@@ -337,7 +343,8 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse(
                 }
                 for (std::size_t index = 4U; index < tokens.size(); ++index) {
                     if (tokens[index].find_first_of(" \t\r\n") != std::string::npos ||
-                        tokens[index].find('\0') != std::string::npos) {
+                        tokens[index].find('\0') != std::string::npos ||
+                        !valid_utf8(tokens[index])) {
                         return EngineResult<GuestPropertyContexts>::failure(
                             EngineErrorCode::InvalidArgument,
                             "Guest property_contexts enum value is invalid");
