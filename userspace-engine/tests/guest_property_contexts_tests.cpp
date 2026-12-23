@@ -18,7 +18,8 @@ const char* kValidContexts =
     "persist.feature.enabled u:object_r:feature_prop:s0 exact bool\n"
     "persist.feature.count u:object_r:feature_prop:s0 exact int\n"
     "persist.feature.size u:object_r:feature_prop:s0 exact size\n"
-    "persist.feature.mode u:object_r:feature_prop:s0 exact enum\n    \"ctl.interface_restart$android.hardware.dumpstate u:object_r:ctl_prop:s0 exact string\n";
+    "persist.feature.mode u:object_r:feature_prop:s0 exact enum\n"
+    "ctl.interface_restart$android.hardware.dumpstate u:object_r:ctl_prop:s0 exact string\n";
 
 void test_parse_and_precedence() {
     const auto parsed = GuestPropertyContexts::parse(kValidContexts);
