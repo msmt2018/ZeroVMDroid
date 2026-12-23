@@ -1715,6 +1715,7 @@ int main() {
         "namespace.vendor.isolated = true\n"
         "namespace.vendor.search.paths = /vendor/\u0024{LIB}\n"
         "namespace.vendor.permitted.paths = /vendor/\u0024{LIB}\n"
+        "namespace.vendor.allowed_libs = libvendor.so:libvendor_ext.so\n"
         "namespace.apex.search.paths = /apex/com.android.runtime/lib64\n";
     GuestLinkerConfigParser linker_config_parser;
     const auto parsed_linker_config = linker_config_parser.parse_for_executable(
@@ -1728,6 +1729,17 @@ int main() {
     assert(parsed_linker_config.value.namespaces[0].linked_namespaces.size() == 2U);
     assert(parsed_linker_config.value.namespaces[0].linked_namespace_libraries.at("vendor").size() == 3U);
     assert(parsed_linker_config.value.namespaces[1].search_paths[0] == "/vendor/lib64");
+    assert(parsed_linker_config.value.namespaces[1].has_allowed_libraries);
+    assert(parsed_linker_config.value.namespaces[1].allowed_libraries.size() == 2U);
+    const auto legacy_whitelist_config = linker_config_parser.parse_section(
+        "[system]\nnamespace.default.whitelisted = libc.so:libm.so\n", "system");
+    assert(legacy_whitelist_config.ok());
+    assert(legacy_whitelist_config.value.namespaces[0].has_allowed_libraries);
+    assert(legacy_whitelist_config.value.namespaces[0].allowed_libraries.size() == 2U);
+    const auto conflicting_library_policy = linker_config_parser.parse_section(
+        "[system]\nnamespace.default.allowed_libs = libc.so\n"
+        "namespace.default.whitelisted = libm.so\n", "system");
+    assert(!conflicting_library_policy.ok());
     auto graph_options = make_guest_object_graph_options(parsed_linker_config.value);
     assert(graph_options.ok());
     assert(graph_options.value.default_namespace == "default");
