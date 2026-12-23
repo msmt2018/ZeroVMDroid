@@ -657,3 +657,13 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - Android NDK/device validation remains pending.
 - AOSP format reference: `ld.config.format.md` documents `allowed_libs` as current and `whitelisted` as deprecated. Full Bionic `dlopen` pathname parity is not claimed.
 - CI runs for the source/test commits are queued or running; Debug/Release completion is not yet confirmed.
+
+
+### 2026-12-23 — Bionic namespace visibility and allow-all link semantics
+
+- Parsed `namespace.<name>.visible` as a strict boolean and retained it in `GuestLinkerNamespaceConfig`. This models Bionic exported-namespace discoverability metadata; it does not yet implement the public `android_get_exported_namespace()` API surface.
+- Parsed `namespace.<name>.link.<target>.allow_all_shared_libs`. A link must declare either a non-empty `shared_libs` list or `allow_all_shared_libs=true`; the two forms cannot be combined.
+- Graph lookup and relocation visibility now honor an explicit allow-all link. The target namespace's own `allowed_libs` policy remains independently enforced, so a source namespace cannot bypass the target namespace policy.
+- Added tests for visible metadata, malformed booleans, missing link policy, conflicting link policy, and an allow-all cross-namespace dependency.
+- AOSP format references: Bionic `ld.config.format.md` documents `visible`, `allowed_libs`, and `allow_all_shared_libs`; linkerconfig implementation confirms `shared_libs` and allow-all are mutually exclusive.
+- Linux Debug/Release CI must pass before this slice is considered verified. Android NDK/device execution and real GSI linker compatibility remain outstanding.
