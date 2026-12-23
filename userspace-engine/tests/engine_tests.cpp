@@ -7,6 +7,7 @@
 #include "zerodroid/userspace_engine/guest_object_graph.h"
 #include "zerodroid/userspace_engine/guest_memory.h"
 #include "zerodroid/userspace_engine/guest_process.h"
+#include "zerodroid/userspace_engine/guest_property_reader.h"
 #include "zerodroid/userspace_engine/runtime_instance.h"
 #include "zerodroid/userspace_engine/syscall_dispatcher.h"
 
@@ -488,6 +489,37 @@ public:
 
 private:
     std::map<std::string, std::vector<std::uint8_t>> files_;
+};
+
+class MapGuestPropertyReader final : public GuestPropertyReader {
+public:
+    explicit MapGuestPropertyReader(
+        std::map<std::string, std::string> properties,
+        EngineErrorCode failure_code = EngineErrorCode::None)
+        : properties_(std::move(properties)), failure_code_(failure_code) {}
+
+    EngineResult<std::string> read_property(
+        const std::string& name,
+        std::size_t maximum_value_bytes) const override {
+        if (failure_code_ != EngineErrorCode::None) {
+            return EngineResult<std::string>::failure(
+                failure_code_, "Guest property service read failed");
+        }
+        const auto found = properties_.find(name);
+        if (found == properties_.end()) {
+            return EngineResult<std::string>::failure(
+                EngineErrorCode::FileNotFound, "Guest property does not exist");
+        }
+        if (found->second.size() > maximum_value_bytes) {
+            return EngineResult<std::string>::failure(
+                EngineErrorCode::ResourceExhausted, "Guest property exceeds requested limit");
+        }
+        return EngineResult<std::string>::success(found->second);
+    }
+
+private:
+    std::map<std::string, std::string> properties_;
+    EngineErrorCode failure_code_;
 };
 
 class StaticGuestFileReader final : public GuestFileReader {
@@ -1982,6 +2014,66 @@ int main() {
         "/system/lib64/vndk");
     assert(current_vndk_config.value.namespaces[0].search_paths[1] ==
         "/apex/com.android.vndk/lib64");
+
+    const std::string guest_property_linker_config =
+        "dir.system = /system/bin\\n"
+        "[system]\\n"
+        "namespace.default.search.paths = /system/${LIB}/vndk${VNDK_VER}:/apex/com.android.vndk.${VNDK_APEX_VER}/lib64\\n"
+        "namespace.default.permitted.paths = /system/${LIB}/vndk${VNDK_VER}\\n";
+    const std::vector<std::uint8_t> guest_property_linker_config_bytes(
+        guest_property_linker_config.begin(), guest_property_linker_config.end());
+    MapGuestFileReader guest_property_linker_reader({
+        {"/linkerconfig/ld.config.txt", guest_property_linker_config_bytes}
+    });
+    MapGuestPropertyReader guest_vndk_property_reader({{"ro.vndk.version", "30"}});
+    const auto guest_property_linker_result = load_guest_linker_config(
+        guest_property_linker_reader, guest_vndk_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(guest_property_linker_result.ok());
+    assert(guest_property_linker_result.value.namespaces[0].search_paths[0] ==
+        "/system/lib64/vndk-30");
+    assert(guest_property_linker_result.value.namespaces[0].search_paths[1] ==
+        "/apex/com.android.vndk.v30/lib64");
+    const auto guest_property_graph_options = load_guest_object_graph_options(
+        guest_property_linker_reader, guest_vndk_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(guest_property_graph_options.ok());
+    assert(guest_property_graph_options.value.namespaces[0].search_paths[0] ==
+        "/system/lib64/vndk-30");
+
+    MapGuestPropertyReader missing_guest_vndk_property_reader({});
+    const auto missing_guest_vndk = load_guest_linker_config(
+        guest_property_linker_reader, missing_guest_vndk_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(missing_guest_vndk.ok());
+    assert(missing_guest_vndk.value.namespaces[0].search_paths[0] ==
+        "/system/lib64/vndk");
+    assert(missing_guest_vndk.value.namespaces[0].search_paths[1] ==
+        "/apex/com.android.vndk/lib64");
+
+    MapGuestPropertyReader invalid_guest_vndk_property_reader(
+        {{"ro.vndk.version", "../30"}});
+    const auto invalid_guest_vndk = load_guest_linker_config(
+        guest_property_linker_reader, invalid_guest_vndk_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(!invalid_guest_vndk.ok());
+    assert(invalid_guest_vndk.error.code == EngineErrorCode::InvalidArgument);
+
+    MapGuestPropertyReader failed_guest_property_reader(
+        {}, EngineErrorCode::InternalError);
+    const auto failed_guest_vndk_read = load_guest_linker_config(
+        guest_property_linker_reader, failed_guest_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(!failed_guest_vndk_read.ok());
+    assert(failed_guest_vndk_read.error.code == EngineErrorCode::InternalError);
+
+    MapGuestPropertyReader oversized_guest_vndk_property_reader(
+        {{"ro.vndk.version", "12345678901234567"}});
+    const auto oversized_guest_vndk = load_guest_linker_config(
+        guest_property_linker_reader, oversized_guest_vndk_property_reader,
+        "/system/bin/app_process64", linker_config_parser);
+    assert(!oversized_guest_vndk.ok());
+    assert(oversized_guest_vndk.error.code == EngineErrorCode::ResourceExhausted);
 
     GuestLinkerConfigOptions invalid_vndk_options;
     invalid_vndk_options.vndk_version = "../30";
