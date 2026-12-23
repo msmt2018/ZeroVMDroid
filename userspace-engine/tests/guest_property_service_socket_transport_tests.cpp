@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -61,6 +62,12 @@ public:
         ::unlink(path_.c_str());
     }
 
+    void wait() {
+        if (worker_.joinable()) {
+            worker_.join();
+        }
+    }
+
     const std::string& path() const { return path_; }
     const std::vector<std::uint8_t>& received() const { return received_; }
 
@@ -94,6 +101,7 @@ void test_v2_transaction() {
     const std::vector<std::uint8_t> request{1U, 2U, 3U, 4U, 5U};
     const auto result = transport.transact(42U, request, true);
     assert(result.ok());
+    server.wait();
     assert(result.value == std::vector<std::uint8_t>({0U, 0U, 0U, 0U}));
     assert(server.received() == request);
 }
@@ -105,6 +113,7 @@ void test_v1_close_acknowledgement() {
     const std::vector<std::uint8_t> request{9U, 8U, 7U};
     const auto result = transport.transact(42U, request, false);
     assert(result.ok());
+    server.wait();
     assert(result.value.empty());
     assert(server.received() == request);
 }
