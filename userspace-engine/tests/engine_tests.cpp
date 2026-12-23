@@ -1874,16 +1874,16 @@ int main() {
         missing_dependency_reader, "/system/bin/app_process64", linker_config_parser);
     assert(!missing_guest_linker_config.ok());
     const std::string sdk_linker_config =
-        "dir.sdk = /system/bin\\n"
-        "[sdk]\\n"
-        "enable.target.sdk.version = true\\n"
-        "namespace.default.search.paths = /system/${SDK_VER}/lib64\\n"
-        "namespace.default.permitted.paths = /system/${SDK_VER}/lib64\\n";
+        "dir.sdk = /system/bin\n"
+        "[sdk]\n"
+        "enable.target.sdk.version = true\n"
+        "namespace.default.search.paths = /system/${SDK_VER}/lib64\n"
+        "namespace.default.permitted.paths = /system/${SDK_VER}/lib64\n";
     const std::vector<std::uint8_t> sdk_linker_config_bytes(
         sdk_linker_config.begin(), sdk_linker_config.end());
     MapGuestFileReader sdk_version_reader({
         {"/linkerconfig/ld.config.txt", sdk_linker_config_bytes},
-        {"/system/bin/.version", std::vector<std::uint8_t>{'3', '3', '\\n'}}
+        {"/system/bin/.version", std::vector<std::uint8_t>{'3', '3', '\n'}}
     });
     const auto sdk_version_config = load_guest_linker_config(
         sdk_version_reader, "/system/bin/app", linker_config_parser);
