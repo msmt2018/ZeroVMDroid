@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(zerodroid_userspace_engine VERSION 0.1.0 LANGUAGES CXX)
 
 include(CTest)
+find_package(Threads REQUIRED)
 
 add_library(zerodroid_userspace_engine STATIC
     src/guest_arm64_abi.cpp
@@ -32,6 +33,7 @@ target_include_directories(zerodroid_userspace_engine
 )
 
 target_compile_features(zerodroid_userspace_engine PUBLIC cxx_std_17)
+target_link_libraries(zerodroid_userspace_engine PUBLIC Threads::Threads)
 
 target_compile_options(zerodroid_userspace_engine
     PRIVATE
@@ -56,7 +58,6 @@ if(BUILD_TESTING)
     )
     add_test(NAME zerodroid_userspace_engine_tests COMMAND zerodroid_userspace_engine_tests)
 
-    find_package(Threads REQUIRED)
     add_executable(zerodroid_guest_property_tests
         tests/guest_property_tests.cpp
     )
