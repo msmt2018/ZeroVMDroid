@@ -22,6 +22,9 @@ struct GuestLinkerNamespaceConfig final {
     std::vector<std::string> permitted_paths;
     // Enforce Bionic-style library path accessibility when true.
     bool isolated{false};
+    // Bionic allowed_libs / deprecated whitelisted policy; absent means unrestricted.
+    bool has_allowed_libraries{false};
+    std::vector<std::string> allowed_libraries;
 };
 
 struct GuestLoadedObject final {
