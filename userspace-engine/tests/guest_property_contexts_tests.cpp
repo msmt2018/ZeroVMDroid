@@ -48,6 +48,13 @@ void test_value_types() {
     CHECK(parsed.value.validate_value("persist.feature.mode", "on").ok());
     CHECK(!parsed.value.validate_value("persist.feature.mode", "invalid").ok());
     CHECK(!parsed.value.validate_value("unmapped.property", "x").ok());
+    const std::string invalid_utf8("\\xc0\\xaf", 2U);
+    CHECK(!parsed.value.validate_value("debug.value", invalid_utf8).ok());
+
+    const auto mcs_context = GuestPropertyContexts::parse(
+        "test. u:object_r:test_prop:s0:c12,c34 prefix string\\n");
+    CHECK(mcs_context.ok());
+    CHECK(mcs_context.value.resolve("test.key").ok());
 }
 
 void test_rejects_malformed_and_ambiguous_input() {
