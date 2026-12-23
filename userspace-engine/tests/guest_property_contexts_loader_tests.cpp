@@ -49,7 +49,7 @@ void test_loads_required_and_available_optional_partitions_in_order() {
     reader.files.emplace(
         kPlatformPath, "platform. u:object_r:platform_prop:s0\n");
     reader.files.emplace(
-        kVendorPath, "vendor. u:object_r:vendor_prop:s0 exact string\n");
+        kVendorPath, "vendor. u:object_r:vendor_prop:s0 prefix string\n");
 
     const auto loaded = GuestPropertyContextsLoader::load(reader);
     CHECK(loaded.ok());
