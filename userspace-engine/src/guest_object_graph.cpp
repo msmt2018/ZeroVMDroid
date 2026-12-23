@@ -320,7 +320,7 @@ private:
             }
             if (item.search_paths.size() > 256U || item.linked_namespaces.size() > 64U ||
                 item.linked_namespace_libraries.size() > 64U ||
-                item.permitted_paths.size() > 256U) {
+                item.permitted_paths.size() > 256U || item.allowed_libraries.size() > 1024U) {
                 return {EngineErrorCode::ResourceExhausted,
                         "Guest linker namespace path or link count exceeds limit"};
             }
@@ -335,6 +335,17 @@ private:
                     return {EngineErrorCode::InvalidArgument,
                             "Guest linker namespace permitted paths must be absolute and traversal-free"};
                 }
+            }
+            std::set<std::string> allowed_libraries;
+            for (const std::string& library : item.allowed_libraries) {
+                if (!valid_dependency_name(library) || !allowed_libraries.insert(library).second) {
+                    return {EngineErrorCode::InvalidArgument,
+                            "Guest linker namespace allowed library names must be valid and unique"};
+                }
+            }
+            if (!item.has_allowed_libraries && !item.allowed_libraries.empty()) {
+                return {EngineErrorCode::InvalidArgument,
+                        "namespace allowed library values require an explicit allowlist property"};
             }
         }
         for (const GuestLinkerNamespaceConfig& item : namespace_configs_) {
@@ -387,10 +398,22 @@ private:
         return std::nullopt;
     }
 
+    bool namespace_allows_library(const GuestLinkerNamespaceConfig& name_space,
+                                  const std::string& library_name) const {
+        return !name_space.has_allowed_libraries ||
+            std::find(name_space.allowed_libraries.begin(), name_space.allowed_libraries.end(), library_name) !=
+                name_space.allowed_libraries.end();
+    }
+
     EngineResult<DependencyFile> read_from_namespace(
         const std::string& dependency,
         const GuestLinkerNamespaceConfig& target_namespace,
         const std::vector<std::string>& dynamic_directories = {}) const {
+        if (!namespace_allows_library(target_namespace, dependency)) {
+            return EngineResult<DependencyFile>::failure(
+                EngineErrorCode::InvalidState,
+                "library is excluded by namespace allowed_libs policy: " + dependency);
+        }
         std::vector<std::string> directories = dynamic_directories;
         for (const std::string& directory : target_namespace.search_paths) {
             if (std::find(directories.begin(), directories.end(), directory) == directories.end()) {
