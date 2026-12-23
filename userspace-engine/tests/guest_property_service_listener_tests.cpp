@@ -104,6 +104,54 @@ void test_listener_serves_guest_property_request_and_cleans_socket() {
     CHECK(::lstat(path.c_str(), &socket_status) != 0 && errno == ENOENT);
 }
 
+void test_listener_serves_concurrent_clients() {
+    const std::string path = make_socket_path();
+    GuestPropertyArea area;
+    GuestPropertyAreaWriter writer(area);
+    CurrentUidPolicy policy;
+    GuestPropertyServiceDaemon daemon(77U, policy, writer);
+    PosixGuestPropertyPeerCredentialProvider credentials;
+    GuestPropertyServiceListenerOptions options{};
+    options.worker_count = 2U;
+    options.maximum_pending_connections = 2U;
+    GuestPropertyServiceListener listener(path, 77U, credentials, daemon, options);
+    CHECK(listener.start().ok());
+
+    const auto client_task = [&path](const std::string& property_name,
+                                     const std::string& property_value) {
+        const int client = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        CHECK(client >= 0);
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        std::memcpy(address.sun_path, path.c_str(), path.size() + 1U);
+        CHECK(::connect(
+            client,
+            reinterpret_cast<const sockaddr*>(&address),
+            static_cast<socklen_t>(
+                offsetof(sockaddr_un, sun_path) + path.size() + 1U)) == 0);
+        const auto encoded = GuestPropertyServiceProtocol::encode_set_request(
+            GuestPropertyProtocolVersion::LengthPrefixedV2,
+            GuestPropertySetRequest{property_name, property_value});
+        CHECK(encoded.ok());
+        send_all(client, encoded.value);
+        std::array<std::uint8_t, 4U> response{};
+        CHECK(::recv(client, response.data(), response.size(), MSG_WAITALL) == 4);
+        CHECK(response[0] == 0U && response[1] == 0U &&
+              response[2] == 0U && response[3] == 0U);
+        CHECK(::close(client) == 0);
+    };
+
+    std::thread first(client_task, "test.concurrent.first", "one");
+    std::thread second(client_task, "test.concurrent.second", "two");
+    first.join();
+    second.join();
+    const auto first_value = area.read_property("test.concurrent.first", 92U);
+    const auto second_value = area.read_property("test.concurrent.second", 92U);
+    CHECK(first_value.ok() && first_value.value == "one");
+    CHECK(second_value.ok() && second_value.value == "two");
+    listener.stop();
+}
+
 void test_listener_does_not_unlink_preexisting_path() {
     const std::string path = make_socket_path();
     const int file = ::open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
@@ -145,6 +193,7 @@ void test_listener_rejects_invalid_configuration() {
 
 int main() {
     test_listener_serves_guest_property_request_and_cleans_socket();
+    test_listener_serves_concurrent_clients();
     test_listener_does_not_unlink_preexisting_path();
     test_listener_rejects_invalid_configuration();
     return 0;
