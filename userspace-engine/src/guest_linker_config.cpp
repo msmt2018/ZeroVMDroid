@@ -1,6 +1,8 @@
 #include "zerodroid/userspace_engine/guest_linker_config.h"
 
 #include <algorithm>
+#include <charconv>
+#include <limits>
 #include <map>
 #include <set>
 #include <utility>
@@ -169,7 +171,8 @@ EngineResult<std::vector<std::string>> parse_list(
     const std::string& key,
     char delimiter,
     bool paths,
-    const std::string& library_directory) {
+    const std::string& library_directory,
+    std::uint32_t target_sdk_version = 0U) {
     const auto found = properties.find(key);
     if (found == properties.end() || found->second.empty()) {
         return EngineResult<std::vector<std::string>>::success({});
@@ -185,6 +188,14 @@ EngineResult<std::vector<std::string>> parse_list(
             while (token != std::string::npos) {
                 value.replace(token, 6U, library_directory);
                 token = value.find("${LIB}", token + library_directory.size());
+            }
+            if (target_sdk_version != 0U) {
+                const std::string sdk_value = std::to_string(target_sdk_version);
+                std::size_t sdk_token = value.find("${SDK_VER}");
+                while (sdk_token != std::string::npos) {
+                    value.replace(sdk_token, 10U, sdk_value);
+                    sdk_token = value.find("${SDK_VER}", sdk_token + sdk_value.size());
+                }
             }
             if (!valid_absolute_path(value)) {
                 return EngineResult<std::vector<std::string>>::failure(
@@ -261,7 +272,8 @@ GuestLinkerConfigParser::GuestLinkerConfigParser(GuestLinkerConfigOptions option
 
 EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_for_executable(
     const std::string& contents,
-    const std::string& executable_path) const {
+    const std::string& executable_path,
+    std::uint32_t target_sdk_version) const {
     if (!valid_absolute_path(executable_path)) {
         return EngineResult<GuestLinkerConfig>::failure(
             EngineErrorCode::InvalidArgument, "Guest executable path must be canonical and absolute");
@@ -294,12 +306,13 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_for_executable(
         return EngineResult<GuestLinkerConfig>::failure(
             EngineErrorCode::InvalidArgument, "mapped Bionic linker config section is missing");
     }
-    return parse_section(contents, selected);
+    return parse_section(contents, selected, target_sdk_version);
 }
 
 EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
     const std::string& contents,
-    const std::string& section_name) const {
+    const std::string& section_name,
+    std::uint32_t target_sdk_version) const {
     if (!valid_name(section_name)) {
         return EngineResult<GuestLinkerConfig>::failure(
             EngineErrorCode::InvalidArgument, "invalid Bionic linker config section name");
@@ -346,6 +359,7 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
         }
         result.enable_target_sdk_version = target_sdk_version->second == "true";
     }
+    result.target_sdk_version = target_sdk_version;
     for (const std::string& name : namespace_names) {
         GuestLinkerNamespaceConfig config;
         config.name = name;
@@ -383,8 +397,8 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
         }
         const std::string search_key = prefix + sanitizer_suffix + "search.paths";
         const std::string permitted_key = prefix + sanitizer_suffix + "permitted.paths";
-        auto search = parse_list(properties, search_key, ':', true, options_.library_directory);
-        auto permitted = parse_list(properties, permitted_key, ':', true, options_.library_directory);
+        auto search = parse_list(properties, search_key, ':', true, options_.library_directory, target_sdk_version);
+        auto permitted = parse_list(properties, permitted_key, ':', true, options_.library_directory, target_sdk_version);
         auto links = parse_list(properties, prefix + "links", ',', false, options_.library_directory);
         if (!search.ok() || !permitted.ok() || !links.ok()) {
             const EngineError& error = !search.ok() ? search.error : (!permitted.ok() ? permitted.error : links.error);
@@ -458,11 +472,14 @@ EngineResult<GuestLinkerConfig> load_guest_linker_config(
     const std::string& executable_path,
     const GuestLinkerConfigParser& parser,
     std::size_t maximum_config_bytes,
-    const std::string& config_path) {
-    if (!valid_absolute_path(config_path) || maximum_config_bytes == 0U) {
+    const std::string& config_path,
+    std::uint32_t platform_api_level,
+    std::size_t maximum_version_bytes) {
+    if (!valid_absolute_path(config_path) || maximum_config_bytes == 0U ||
+        maximum_version_bytes == 0U || !valid_absolute_path(executable_path)) {
         return EngineResult<GuestLinkerConfig>::failure(
             EngineErrorCode::InvalidArgument,
-            "invalid Guest linker config path or byte limit");
+            "invalid Guest linker config path, executable path, or byte limit");
     }
     auto file = reader.read_file(config_path, maximum_config_bytes);
     if (!file.ok()) {
@@ -475,7 +492,72 @@ EngineResult<GuestLinkerConfig> load_guest_linker_config(
             "Guest linker config reader exceeded requested byte limit");
     }
     const std::string contents(file.value.begin(), file.value.end());
-    return parser.parse_for_executable(contents, executable_path);
+    auto preliminary = parser.parse_for_executable(contents, executable_path);
+    if (!preliminary.ok()) {
+        return preliminary;
+    }
+    if (!preliminary.value.enable_target_sdk_version) {
+        return preliminary;
+    }
+
+    const std::size_t executable_separator = executable_path.find_last_of('/');
+    if (executable_separator == std::string::npos) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::InvalidArgument, "Guest executable has no parent directory");
+    }
+    const std::string executable_directory = executable_separator == 0U
+        ? std::string("/")
+        : executable_path.substr(0U, executable_separator);
+    const std::string version_path = executable_directory == "/"
+        ? std::string("/.version")
+        : executable_directory + "/.version";
+
+    std::uint32_t target_sdk_version = 0U;
+    auto version_file = reader.read_file(version_path, maximum_version_bytes);
+    if (!version_file.ok()) {
+        if (version_file.error.code != EngineErrorCode::FileNotFound) {
+            return EngineResult<GuestLinkerConfig>::failure(
+                version_file.error.code,
+                "failed to read Guest target SDK version file: " + version_file.error.message);
+        }
+        if (platform_api_level == 0U ||
+            platform_api_level > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+            return EngineResult<GuestLinkerConfig>::failure(
+                EngineErrorCode::InvalidState,
+                "missing .version requires an explicit valid Guest platform API level");
+        }
+        target_sdk_version = platform_api_level;
+    } else {
+        if (version_file.value.size() > maximum_version_bytes) {
+            return EngineResult<GuestLinkerConfig>::failure(
+                EngineErrorCode::ResourceExhausted,
+                "Guest target SDK version file exceeds requested byte limit");
+        }
+        const std::string version_contents(version_file.value.begin(), version_file.value.end());
+        const std::string normalized_version = trim(version_contents);
+        if (normalized_version.empty()) {
+            return EngineResult<GuestLinkerConfig>::failure(
+                EngineErrorCode::InvalidArgument, "Guest target SDK version file is empty");
+        }
+        std::uint32_t parsed_version = 0U;
+        const char* begin = normalized_version.data();
+        const char* finish = begin + normalized_version.size();
+        const auto parsed = std::from_chars(begin, finish, parsed_version, 10);
+        if (parsed.ec != std::errc{} || parsed.ptr != finish || parsed_version == 0U ||
+            parsed_version > static_cast<std::uint32_t>(std::numeric_limits<int>::max())) {
+            return EngineResult<GuestLinkerConfig>::failure(
+                EngineErrorCode::InvalidArgument, "Guest target SDK version file is malformed");
+        }
+        target_sdk_version = parsed_version;
+    }
+
+    auto resolved = parser.parse_for_executable(
+        contents, executable_path, target_sdk_version);
+    if (!resolved.ok()) {
+        return resolved;
+    }
+    resolved.value.target_sdk_version = target_sdk_version;
+    return resolved;
 }
 
 EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
@@ -484,9 +566,12 @@ EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
     const GuestLinkerConfigParser& parser,
     GuestObjectGraphOptions base_options,
     std::size_t maximum_config_bytes,
-    const std::string& config_path) {
+    const std::string& config_path,
+    std::uint32_t platform_api_level,
+    std::size_t maximum_version_bytes) {
     auto config = load_guest_linker_config(
-        reader, executable_path, parser, maximum_config_bytes, config_path);
+        reader, executable_path, parser, maximum_config_bytes, config_path,
+        platform_api_level, maximum_version_bytes);
     if (!config.ok()) {
         return EngineResult<GuestObjectGraphOptions>::failure(
             config.error.code, config.error.message);
