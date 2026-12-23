@@ -48,10 +48,10 @@ public:
         address.sun_family = AF_UNIX;
         std::memcpy(address.sun_path, path_.c_str(), path_.size() + 1U);
         ::unlink(path_.c_str());
-        assert(::bind(server_fd_, reinterpret_cast<const sockaddr*>(&address),
+        CHECK(::bind(server_fd_, reinterpret_cast<const sockaddr*>(&address),
                       static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) +
                                              path_.size() + 1U)) == 0);
-        assert(::listen(server_fd_, 1) == 0);
+        CHECK(::listen(server_fd_, 1) == 0);
         worker_ = std::thread([this]() { serve(); });
     }
 
@@ -77,14 +77,14 @@ public:
 private:
     void serve() {
         const int client = ::accept(server_fd_, nullptr, nullptr);
-        assert(client >= 0);
+        CHECK(client >= 0);
         std::uint8_t buffer[256]{};
         const ssize_t count = ::recv(client, buffer, sizeof(buffer), 0);
-        assert(count > 0);
+        CHECK(count > 0);
         received_.assign(buffer, buffer + count);
         if (v2_) {
             const std::uint8_t result[4]{0U, 0U, 0U, 0U};
-            assert(::send(client, result, sizeof(result), 0) ==
+            CHECK(::send(client, result, sizeof(result), 0) ==
                    static_cast<ssize_t>(sizeof(result)));
         }
         ::close(client);
@@ -103,10 +103,10 @@ void test_v2_transaction() {
     PosixGuestPropertySocketTransport transport(endpoint);
     const std::vector<std::uint8_t> request{1U, 2U, 3U, 4U, 5U};
     const auto result = transport.transact(42U, request, true);
-    assert(result.ok());
+    CHECK(result.ok());
     server.wait();
-    assert(result.value == std::vector<std::uint8_t>({0U, 0U, 0U, 0U}));
-    assert(server.received() == request);
+    CHECK(result.value == std::vector<std::uint8_t>({0U, 0U, 0U, 0U}));
+    CHECK(server.received() == request);
 }
 
 void test_v1_close_acknowledgement() {
@@ -115,18 +115,18 @@ void test_v1_close_acknowledgement() {
     PosixGuestPropertySocketTransport transport(endpoint);
     const std::vector<std::uint8_t> request{9U, 8U, 7U};
     const auto result = transport.transact(42U, request, false);
-    assert(result.ok());
+    CHECK(result.ok());
     server.wait();
-    assert(result.value.empty());
-    assert(server.received() == request);
+    CHECK(result.value.empty());
+    CHECK(server.received() == request);
 }
 
 void test_invalid_endpoint() {
     Endpoint endpoint("");
     PosixGuestPropertySocketTransport transport(endpoint);
     const auto result = transport.transact(42U, {1U}, false);
-    assert(!result.ok());
-    assert(result.error.code == EngineErrorCode::InvalidArgument);
+    CHECK(!result.ok());
+    CHECK(result.error.code == EngineErrorCode::InvalidArgument);
 }
 
 }  // namespace
