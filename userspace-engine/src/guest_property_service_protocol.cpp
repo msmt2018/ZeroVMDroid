@@ -1,6 +1,7 @@
 #include "zerodroid/userspace_engine/guest_property_service_protocol.h"
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <new>
 
