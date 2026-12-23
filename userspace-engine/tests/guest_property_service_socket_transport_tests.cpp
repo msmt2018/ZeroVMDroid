@@ -1,6 +1,6 @@
 #include "zerodroid/userspace_engine/guest_property_service_socket_transport.h"
 
-#include <cassert>
+#include <cstdlib>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +15,8 @@
 #include <unistd.h>
 
 namespace {
+
+#define CHECK(condition) do { if (!(condition)) std::abort(); } while (false)
 
 using namespace zerodroid::userspace;
 
@@ -38,7 +40,7 @@ class UnixServer final {
 public:
     explicit UnixServer(const bool v2) : v2_(v2) {
         const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        assert(fd >= 0);
+        CHECK(fd >= 0);
         server_fd_ = fd;
         path_ = "/tmp/zerodroid-property-" + std::to_string(::getpid()) +
                 (v2 ? "-v2.sock" : "-v1.sock");
