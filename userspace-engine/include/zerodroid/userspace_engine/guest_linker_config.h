@@ -18,6 +18,7 @@ struct GuestLinkerConfig final {
     std::string section_name;
     std::string default_namespace{"default"};
     bool enable_target_sdk_version{false};
+    std::uint32_t target_sdk_version{0U};
     std::vector<GuestLinkerNamespaceConfig> namespaces;
 };
 
@@ -44,11 +45,13 @@ public:
 
     [[nodiscard]] EngineResult<GuestLinkerConfig> parse_for_executable(
         const std::string& contents,
-        const std::string& executable_path) const;
+        const std::string& executable_path,
+        std::uint32_t target_sdk_version = 0U) const;
 
     [[nodiscard]] EngineResult<GuestLinkerConfig> parse_section(
         const std::string& contents,
-        const std::string& section_name) const;
+        const std::string& section_name,
+        std::uint32_t target_sdk_version = 0U) const;
 
 private:
     GuestLinkerConfigOptions options_;
@@ -59,7 +62,9 @@ private:
     const std::string& executable_path,
     const GuestLinkerConfigParser& parser,
     std::size_t maximum_config_bytes = 1024U * 1024U,
-    const std::string& config_path = "/linkerconfig/ld.config.txt");
+    const std::string& config_path = "/linkerconfig/ld.config.txt",
+    std::uint32_t platform_api_level = 0U,
+    std::size_t maximum_version_bytes = 64U);
 
 [[nodiscard]] EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
     const GuestFileReader& reader,
@@ -67,6 +72,8 @@ private:
     const GuestLinkerConfigParser& parser,
     GuestObjectGraphOptions base_options = {},
     std::size_t maximum_config_bytes = 1024U * 1024U,
-    const std::string& config_path = "/linkerconfig/ld.config.txt");
+    const std::string& config_path = "/linkerconfig/ld.config.txt",
+    std::uint32_t platform_api_level = 0U,
+    std::size_t maximum_version_bytes = 64U);
 
 }  // namespace zerodroid::userspace
