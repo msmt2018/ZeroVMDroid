@@ -814,3 +814,14 @@ The property service write path is modeled as the AOSP Unix-domain socket protoc
 
 Reads remain sourced from the Guest's read-only `prop_area` snapshot because Bionic reads properties from the mapped property area while property writes are sent to init over the property service socket. `GuestPropertyServiceClient` therefore composes an injected Guest property snapshot reader with an instance-scoped `GuestPropertySocketTransport`. The transport is responsible for Guest namespace/socket routing and, for legacy v1, treating peer connection close as the acknowledgement. This implementation defines the transport contract; it does not yet provide a concrete Host POSIX socket connector or a complete init property-service daemon.
 
+
+
+### 2026-12-23 — POSIX Guest property-service socket transport
+
+- Added `PosixGuestPropertySocketTransport` using AF_UNIX/SOCK_STREAM and an injected per-VM endpoint provider. The endpoint is resolved for the requested `VmInstanceId`; no Host property-service path is hard-coded or used as a fallback.
+- Each update owns one RAII file descriptor and one connection. Connect is non-blocking with a bounded poll timeout; request writes handle short writes and EINTR; response reads are bounded and distinguish timeout, early EOF, malformed trailing data and socket errors.
+- V2 reads exactly the four-byte little-endian service result. Legacy v1 treats peer close as the success acknowledgement and rejects unexpected response bytes.
+- Added local Unix-domain socket integration tests for v1 close acknowledgement, v2 response handling, request delivery and invalid endpoint rejection.
+- This transport is a POSIX implementation for a Host-visible socket endpoint belonging to a Guest namespace. It does not create or expose a Host Android property socket, and it does not implement the init daemon, peer-credential authorization, property_contexts or SELinux checks.
+- CI run for the preceding protocol/client commit `e912f73ae9c30264744dcd689badc857391efc44`: run `51327985232` completed successfully. The transport commits trigger their own Debug/Release validation; do not treat this slice as verified until those jobs pass.
+- Commits: `f1d61ffac6bd9abbde8a130d0c5044dfe1e78ac3`, `f340622e2673521306cc58c77f69f6969f37ad43`, `aa804487d280c28f73c63d73e62d2896a8ca469a`, `c7d71f7d5183d4dde86e7bc4490e715d75736779`.
