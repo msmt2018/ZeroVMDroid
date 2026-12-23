@@ -349,13 +349,18 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse(
                 if (tokens.size() == 4U) {
                     type_token = tokens[3U];
                 }
+            } else if (tokens[2U] == "prefix") {
+                entry.match = GuestPropertyContextMatch::Prefix;
+                if (tokens.size() == 4U) {
+                    type_token = tokens[3U];
+                }
             } else {
                 entry.match = GuestPropertyContextMatch::Prefix;
                 type_token = tokens[2U];
                 if (tokens.size() != 3U) {
                     return EngineResult<GuestPropertyContexts>::failure(
                         EngineErrorCode::InvalidArgument,
-                        "Guest property_contexts type must follow the optional exact marker");
+                        "Guest property_contexts type must follow the optional exact/prefix marker");
                 }
             }
         }
