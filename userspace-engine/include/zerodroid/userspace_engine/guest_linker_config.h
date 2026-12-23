@@ -8,6 +8,11 @@
 
 namespace zerodroid::userspace {
 
+enum class GuestLinkerSanitizerMode {
+    None,
+    Address
+};
+
 struct GuestLinkerConfig final {
     std::string section_name;
     std::string default_namespace{"default"};
@@ -17,6 +22,9 @@ struct GuestLinkerConfig final {
 struct GuestLinkerConfigOptions final {
     // Android ARM64 uses "lib64"; this value is deliberately Guest-selected.
     std::string library_directory{"lib64"};
+    // Selects the generated Bionic ASan namespace path lists explicitly.
+    // Address mode does not silently fall back to non-ASan paths.
+    GuestLinkerSanitizerMode sanitizer_mode{GuestLinkerSanitizerMode::None};
     std::size_t maximum_config_bytes{1024U * 1024U};
     std::size_t maximum_lines{16384U};
     std::size_t maximum_properties{4096U};
