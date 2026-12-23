@@ -304,6 +304,13 @@ EngineResult<GuestObjectGraphOptions> make_guest_object_graph_options(
 GuestLinkerConfigParser::GuestLinkerConfigParser(GuestLinkerConfigOptions options)
     : options_(std::move(options)) {}
 
+GuestLinkerConfigParser GuestLinkerConfigParser::with_vndk_version(
+    std::string version) const {
+    GuestLinkerConfigOptions options = options_;
+    options.vndk_version = std::move(version);
+    return GuestLinkerConfigParser(std::move(options));
+}
+
 EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_for_executable(
     const std::string& contents,
     const std::string& executable_path,
@@ -610,6 +617,61 @@ EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
     auto config = load_guest_linker_config(
         reader, executable_path, parser, maximum_config_bytes, config_path,
         platform_api_level, maximum_version_bytes);
+    if (!config.ok()) {
+        return EngineResult<GuestObjectGraphOptions>::failure(
+            config.error.code, config.error.message);
+    }
+    return make_guest_object_graph_options(config.value, std::move(base_options));
+}
+
+
+EngineResult<GuestLinkerConfig> load_guest_linker_config(
+    const GuestFileReader& reader,
+    const GuestPropertyReader& property_reader,
+    const std::string& executable_path,
+    const GuestLinkerConfigParser& parser,
+    std::size_t maximum_config_bytes,
+    const std::string& config_path,
+    std::uint32_t platform_api_level,
+    std::size_t maximum_version_bytes) {
+    constexpr std::size_t kMaximumVndkVersionBytes = 16U;
+    auto property = property_reader.read_property(
+        "ro.vndk.version", kMaximumVndkVersionBytes);
+    std::string vndk_version;
+    if (property.ok()) {
+        if (property.value.size() > kMaximumVndkVersionBytes) {
+            return EngineResult<GuestLinkerConfig>::failure(
+                EngineErrorCode::ResourceExhausted,
+                "Guest ro.vndk.version property exceeds byte limit");
+        }
+        vndk_version = std::move(property.value);
+    } else if (property.error.code != EngineErrorCode::FileNotFound) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            property.error.code,
+            "failed to read Guest ro.vndk.version property: " + property.error.message);
+    }
+
+    const GuestLinkerConfigParser guest_parser =
+        parser.with_vndk_version(std::move(vndk_version));
+    return load_guest_linker_config(
+        reader, executable_path, guest_parser, maximum_config_bytes,
+        config_path, platform_api_level, maximum_version_bytes);
+}
+
+EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
+    const GuestFileReader& reader,
+    const GuestPropertyReader& property_reader,
+    const std::string& executable_path,
+    const GuestLinkerConfigParser& parser,
+    GuestObjectGraphOptions base_options,
+    std::size_t maximum_config_bytes,
+    const std::string& config_path,
+    std::uint32_t platform_api_level,
+    std::size_t maximum_version_bytes) {
+    auto config = load_guest_linker_config(
+        reader, property_reader, executable_path, parser,
+        maximum_config_bytes, config_path, platform_api_level,
+        maximum_version_bytes);
     if (!config.ok()) {
         return EngineResult<GuestObjectGraphOptions>::failure(
             config.error.code, config.error.message);
