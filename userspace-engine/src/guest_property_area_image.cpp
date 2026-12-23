@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <set>
@@ -105,6 +106,7 @@ EngineResult<TrieNode> read_trie_node(
 
     if (name_length == 0U ||
         static_cast<std::size_t>(name_length) > options.maximum_name_bytes ||
+        data_end - node_offset <= kTrieNodeNameOffset ||
         static_cast<std::size_t>(name_length) >
             data_end - node_offset - kTrieNodeNameOffset - 1U) {
         return EngineResult<TrieNode>::failure(
