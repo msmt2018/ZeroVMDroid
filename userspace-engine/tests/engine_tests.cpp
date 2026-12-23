@@ -1123,6 +1123,27 @@ int main() {
     assert(linked_vendor_graph.value.objects[1].namespace_name == "vendor");
     assert(linked_vendor_graph.value.objects[0].visible_object_indices.size() == 2U);
 
+    GuestObjectGraphOptions allowed_vendor_options = linked_vendor_options;
+    allowed_vendor_options.namespaces[1].has_allowed_libraries = true;
+    allowed_vendor_options.namespaces[1].allowed_libraries = {"libdep.so"};
+    GuestObjectGraphLoader allowed_vendor_loader(allowed_vendor_options);
+    assert(allowed_vendor_loader.load(
+        "/system/bin/namespace-root", dependency_root, address_space, namespace_reader).ok());
+
+    GuestObjectGraphOptions denied_vendor_options = linked_vendor_options;
+    denied_vendor_options.namespaces[1].has_allowed_libraries = true;
+    denied_vendor_options.namespaces[1].allowed_libraries = {"libvendor.so"};
+    GuestObjectGraphLoader denied_vendor_loader(denied_vendor_options);
+    assert(!denied_vendor_loader.load(
+        "/system/bin/namespace-root", dependency_root, address_space, namespace_reader).ok());
+
+    GuestObjectGraphOptions denied_system_options = isolated_namespace_options;
+    denied_system_options.namespaces[0].has_allowed_libraries = true;
+    denied_system_options.namespaces[0].allowed_libraries = {};
+    GuestObjectGraphLoader denied_system_loader(denied_system_options);
+    assert(!denied_system_loader.load(
+        "/system/bin/namespace-root", dependency_root, address_space, namespace_reader).ok());
+
     GuestObjectGraphOptions apex_namespace_options = isolated_namespace_options;
     apex_namespace_options.namespaces[0].linked_namespaces = {"apex"};
     apex_namespace_options.namespaces[0].linked_namespace_libraries = {
