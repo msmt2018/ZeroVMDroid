@@ -1,0 +1,83 @@
+#include "zerodroid/userspace_engine/guest_property_contexts.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+namespace {
+
+#define CHECK(condition) do { if (!(condition)) { std::fprintf(stderr, "CHECK failed at %s:%d: %s\n", __FILE__, __LINE__, #condition); std::abort(); } } while (false)
+
+using namespace zerodroid::userspace;
+
+const char* kValidContexts =
+    "# Android property contexts fixture\n"
+    "debug. u:object_r:debug_prop:s0 prefix string\n"
+    "debug.db. u:object_r:debuggerd_prop:s0 prefix\n"
+    "ro.build.type u:object_r:build_prop:s0 exact string\n"
+    "persist.feature.enabled u:object_r:feature_prop:s0 exact bool\n"
+    "persist.feature.count u:object_r:feature_prop:s0 exact int\n"
+    "persist.feature.mode u:object_r:feature_prop:s0 exact enum on off unknown\n";
+
+void test_parse_and_precedence() {
+    const auto parsed = GuestPropertyContexts::parse(kValidContexts);
+    CHECK(parsed.ok());
+    CHECK(parsed.value.entries().size() == 6U);
+
+    const auto exact = parsed.value.resolve("ro.build.type");
+    CHECK(exact.ok());
+    CHECK(exact.value.security_context == "u:object_r:build_prop:s0");
+
+    const auto specific_prefix = parsed.value.resolve("debug.db.uid");
+    CHECK(specific_prefix.ok());
+    CHECK(specific_prefix.value.security_context == "u:object_r:debuggerd_prop:s0");
+
+    const auto general_prefix = parsed.value.resolve("debug.render.engine");
+    CHECK(general_prefix.ok());
+    CHECK(general_prefix.value.security_context == "u:object_r:debug_prop:s0");
+}
+
+void test_value_types() {
+    const auto parsed = GuestPropertyContexts::parse(kValidContexts);
+    CHECK(parsed.ok());
+    CHECK(parsed.value.validate_value("persist.feature.enabled", "true").ok());
+    CHECK(parsed.value.validate_value("persist.feature.enabled", "0").ok());
+    CHECK(!parsed.value.validate_value("persist.feature.enabled", "yes").ok());
+    CHECK(parsed.value.validate_value("persist.feature.count", "-42").ok());
+    CHECK(!parsed.value.validate_value("persist.feature.count", "4.2").ok());
+    CHECK(parsed.value.validate_value("persist.feature.mode", "on").ok());
+    CHECK(!parsed.value.validate_value("persist.feature.mode", "invalid").ok());
+    CHECK(!parsed.value.validate_value("unmapped.property", "x").ok());
+}
+
+void test_rejects_malformed_and_ambiguous_input() {
+    const auto missing_operation = GuestPropertyContexts::parse(
+        "debug. u:object_r:debug_prop:s0\n");
+    CHECK(!missing_operation.ok());
+
+    const auto duplicate = GuestPropertyContexts::parse(
+        "debug. u:object_r:debug_prop:s0 prefix\n"
+        "debug. u:object_r:other_prop:s0 prefix\n");
+    CHECK(!duplicate.ok());
+
+    const auto invalid_enum = GuestPropertyContexts::parse(
+        "persist.mode u:object_r:mode_prop:s0 exact enum\n");
+    CHECK(!invalid_enum.ok());
+
+    const auto invalid_context = GuestPropertyContexts::parse(
+        "debug. invalid_context prefix\n");
+    CHECK(!invalid_context.ok());
+
+    GuestPropertyContextParserOptions small_limits{};
+    small_limits.maximum_file_bytes = 4U;
+    CHECK(!GuestPropertyContexts::parse(kValidContexts, small_limits).ok());
+}
+
+}  // namespace
+
+int main() {
+    test_parse_and_precedence();
+    test_value_types();
+    test_rejects_malformed_and_ambiguous_input();
+    return 0;
+}
