@@ -127,11 +127,11 @@ EngineResult<std::uint64_t> GuestPropertyArea::set_properties(
         for (const GuestPropertyUpdate& update : updates) {
             const auto existing = candidate.find(update.name);
             if (existing != candidate.end()) {
-                if (update.name.compare(0U, 3U, "ro.") == 0 &&
-                    existing->second != update.value) {
+                if (update.name.compare(0U, 3U, "ro.") == 0) {
                     return EngineResult<std::uint64_t>::failure(
                         EngineErrorCode::InvalidState,
-                        "read-only Guest property cannot be changed: " + update.name);
+                        "read-only Guest property cannot be set more than once: " +
+                            update.name);
                 }
                 candidate_bytes -= property_storage_bytes(
                     existing->first, existing->second);
