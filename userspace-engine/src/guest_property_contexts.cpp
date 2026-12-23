@@ -407,6 +407,12 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse_partitions(
     std::vector<const GuestPropertyContextPartitionFile*> ordered;
     ordered.reserve(partition_files.size());
     for (const GuestPropertyContextPartitionFile& file : partition_files) {
+        if (static_cast<std::uint8_t>(file.partition) >
+            static_cast<std::uint8_t>(GuestPropertyContextPartition::Odm)) {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::InvalidArgument,
+                "Guest property_contexts contains an unknown partition identifier");
+        }
         ordered.push_back(&file);
     }
     std::sort(
@@ -433,7 +439,9 @@ EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse_partitions(
                 EngineErrorCode::ResourceExhausted,
                 "Combined Guest property_contexts partition files exceed the configured limit");
         }
-        combined.append(file->contents.data(), file->contents.size());
+        if (!file->contents.empty()) {
+            combined.append(file->contents.data(), file->contents.size());
+        }
         if (!combined.empty() && combined.back() != '\n') {
             if (combined.size() >= options.maximum_file_bytes) {
                 return EngineResult<GuestPropertyContexts>::failure(
