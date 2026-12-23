@@ -1,6 +1,7 @@
 #pragma once
 
 #include "zerodroid/userspace_engine/guest_file_reader.h"
+#include "zerodroid/userspace_engine/guest_property_reader.h"
 #include "zerodroid/userspace_engine/guest_object_graph.h"
 
 #include <cstdint>
@@ -46,6 +47,8 @@ class GuestLinkerConfigParser final {
 public:
     explicit GuestLinkerConfigParser(GuestLinkerConfigOptions options = {});
 
+    [[nodiscard]] GuestLinkerConfigParser with_vndk_version(std::string version) const;
+
     [[nodiscard]] EngineResult<GuestLinkerConfig> parse_for_executable(
         const std::string& contents,
         const std::string& executable_path,
@@ -69,8 +72,29 @@ private:
     std::uint32_t platform_api_level = 0U,
     std::size_t maximum_version_bytes = 64U);
 
+[[nodiscard]] EngineResult<GuestLinkerConfig> load_guest_linker_config(
+    const GuestFileReader& reader,
+    const GuestPropertyReader& property_reader,
+    const std::string& executable_path,
+    const GuestLinkerConfigParser& parser,
+    std::size_t maximum_config_bytes = 1024U * 1024U,
+    const std::string& config_path = "/linkerconfig/ld.config.txt",
+    std::uint32_t platform_api_level = 0U,
+    std::size_t maximum_version_bytes = 64U);
+
 [[nodiscard]] EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
     const GuestFileReader& reader,
+    const std::string& executable_path,
+    const GuestLinkerConfigParser& parser,
+    GuestObjectGraphOptions base_options = {},
+    std::size_t maximum_config_bytes = 1024U * 1024U,
+    const std::string& config_path = "/linkerconfig/ld.config.txt",
+    std::uint32_t platform_api_level = 0U,
+    std::size_t maximum_version_bytes = 64U);
+
+[[nodiscard]] EngineResult<GuestObjectGraphOptions> load_guest_object_graph_options(
+    const GuestFileReader& reader,
+    const GuestPropertyReader& property_reader,
     const std::string& executable_path,
     const GuestLinkerConfigParser& parser,
     GuestObjectGraphOptions base_options = {},
