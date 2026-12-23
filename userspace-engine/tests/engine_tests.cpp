@@ -1750,6 +1750,7 @@ int main() {
         "namespace.default.permitted.paths = /system/\u0024{LIB}\n"
         "namespace.default.links = vendor\n"
         "namespace.default.links += apex\n"
+        "namespace.default.links += framework\n"
         "namespace.default.link.vendor.shared_libs = libc.so\n"
         "namespace.default.link.vendor.shared_libs += libm.so:libdl.so\n"
         "namespace.default.link.apex.shared_libs = libart.so\n"
@@ -1761,6 +1762,23 @@ int main() {
         "namespace.default.link.framework.allow_all_shared_libs = true\n"
         "namespace.apex.search.paths = /apex/com.android.runtime/lib64\n";
     GuestLinkerConfigParser linker_config_parser;
+    GuestLinkerConfigOptions asan_linker_options;
+    asan_linker_options.sanitizer_mode = GuestLinkerSanitizerMode::Address;
+    GuestLinkerConfigParser asan_linker_config_parser(asan_linker_options);
+    const auto parsed_asan_linker_config = asan_linker_config_parser.parse_for_executable(
+        bionic_linker_config, "/system/bin/app_process64");
+    assert(parsed_asan_linker_config.ok());
+    assert(parsed_asan_linker_config.value.namespaces[0].search_paths.size() == 2U);
+    assert(parsed_asan_linker_config.value.namespaces[0].search_paths[0] ==
+        "/data/asan/system/lib64");
+    assert(parsed_asan_linker_config.value.namespaces[0].search_paths[1] ==
+        "/system/lib64");
+    assert(parsed_asan_linker_config.value.namespaces[0].permitted_paths.size() == 1U);
+    assert(parsed_asan_linker_config.value.namespaces[0].permitted_paths[0] ==
+        "/data/asan/system/lib64");
+    assert(parsed_asan_linker_config.value.namespaces[1].search_paths.empty());
+    assert(parsed_asan_linker_config.value.namespaces[1].permitted_paths.empty());
+
     const auto parsed_linker_config = linker_config_parser.parse_for_executable(
         bionic_linker_config, "/system/bin/app_process64");
     assert(parsed_linker_config.ok());
