@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <map>
 #include <set>
-#include <string_view>
 #include <utility>
 
 namespace zerodroid::userspace {
@@ -152,11 +151,15 @@ EngineResult<std::map<std::string, Properties>> parse_sections(
                 EngineErrorCode::InvalidArgument, "unexpected global linker config property");
         }
         const std::string section = item.first.substr(4U);
-        if (!valid_name(section) || !valid_absolute_path(item.second)) {
+        std::string directory = item.second;
+        while (directory.size() > 1U && directory.back() == '/') {
+            directory.pop_back();
+        }
+        if (!valid_name(section) || !valid_absolute_path(directory)) {
             return EngineResult<std::map<std::string, Properties>>::failure(
                 EngineErrorCode::InvalidArgument, "invalid linker config executable directory mapping");
         }
-        mappings[section] = item.second;
+        mappings[section] = std::move(directory);
     }
     return EngineResult<std::map<std::string, Properties>>::success(std::move(sections));
 }
