@@ -3,6 +3,7 @@
 #include "zerodroid/userspace_engine/guest_file_reader.h"
 #include "zerodroid/userspace_engine/guest_object_graph.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
