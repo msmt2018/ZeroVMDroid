@@ -17,6 +17,7 @@ enum class GuestLinkerSanitizerMode {
 struct GuestLinkerConfig final {
     std::string section_name;
     std::string default_namespace{"default"};
+    bool enable_target_sdk_version{false};
     std::vector<GuestLinkerNamespaceConfig> namespaces;
 };
 
