@@ -339,6 +339,14 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
             }
             config.isolated = isolated->second == "true";
         }
+        const auto visible = properties.find(prefix + "visible");
+        if (visible != properties.end()) {
+            if (visible->second != "true" && visible->second != "false") {
+                return EngineResult<GuestLinkerConfig>::failure(
+                    EngineErrorCode::InvalidArgument, "invalid Bionic namespace visible boolean");
+            }
+            config.visible = visible->second == "true";
+        }
         auto search = parse_list(properties, prefix + "search.paths", ':', true, options_.library_directory);
         auto permitted = parse_list(properties, prefix + "permitted.paths", ':', true, options_.library_directory);
         auto links = parse_list(properties, prefix + "links", ',', false, options_.library_directory);
@@ -368,13 +376,41 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
             config.allowed_libraries = std::move(allowed.value);
         }
         for (const std::string& target : config.linked_namespaces) {
-            const std::string link_key = prefix + "link." + target + ".shared_libs";
-            auto libraries = parse_list(properties, link_key, ':', false, options_.library_directory);
-            if (!libraries.ok()) {
-                return EngineResult<GuestLinkerConfig>::failure(
-                    libraries.error.code, libraries.error.message);
+            const std::string link_prefix = prefix + "link." + target + ".";
+            const std::string link_key = link_prefix + "shared_libs";
+            const std::string allow_all_key = link_prefix + "allow_all_shared_libs";
+            const auto allow_all_property = properties.find(allow_all_key);
+            const bool allow_all_present = allow_all_property != properties.end();
+            bool allow_all = false;
+            if (allow_all_present) {
+                if (allow_all_property->second != "true" && allow_all_property->second != "false") {
+                    return EngineResult<GuestLinkerConfig>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "invalid Bionic allow_all_shared_libs boolean");
+                }
+                allow_all = allow_all_property->second == "true";
             }
-            config.linked_namespace_libraries.emplace(target, std::move(libraries.value));
+            const auto shared_property = properties.find(link_key);
+            if (allow_all && shared_property != properties.end() && !shared_property->second.empty()) {
+                return EngineResult<GuestLinkerConfig>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "Bionic namespace link cannot combine shared_libs with allow_all_shared_libs");
+            }
+            if (!allow_all && (shared_property == properties.end() || shared_property->second.empty())) {
+                return EngineResult<GuestLinkerConfig>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "Bionic namespace link requires shared_libs or allow_all_shared_libs=true");
+            }
+            if (allow_all) {
+                config.linked_namespaces_allow_all_shared_libraries.push_back(target);
+            } else {
+                auto libraries = parse_list(properties, link_key, ':', false, options_.library_directory);
+                if (!libraries.ok()) {
+                    return EngineResult<GuestLinkerConfig>::failure(
+                        libraries.error.code, libraries.error.message);
+                }
+                config.linked_namespace_libraries.emplace(target, std::move(libraries.value));
+            }
         }
         result.namespaces.push_back(std::move(config));
     }
