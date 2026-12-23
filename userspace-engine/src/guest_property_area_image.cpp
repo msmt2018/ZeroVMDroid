@@ -77,10 +77,14 @@ EngineResult<TrieNode> read_trie_node(
     const std::uint32_t offset,
     const GuestPropertyAreaImageOptions& options,
     const bool root) {
+    if (static_cast<std::size_t>(offset) > data_end - data_begin) {
+        return EngineResult<TrieNode>::failure(
+            EngineErrorCode::InvalidArgument,
+            "Bionic property trie node offset exceeds used data");
+    }
     const std::size_t node_offset =
         data_begin + static_cast<std::size_t>(offset);
-    if (node_offset < data_begin || node_offset > data_end ||
-        data_end - node_offset < kTrieNodeFixedBytes ||
+    if (data_end - node_offset < kTrieNodeFixedBytes ||
         (offset % alignof(std::uint32_t)) != 0U) {
         return EngineResult<TrieNode>::failure(
             EngineErrorCode::InvalidArgument,
@@ -141,10 +145,15 @@ EngineResult<GuestPropertyRecord> read_property_info(
     const std::uint32_t offset,
     const std::string& expected_name,
     const GuestPropertyAreaImageOptions& options) {
+    if (offset == 0U ||
+        static_cast<std::size_t>(offset) > data_end - data_begin) {
+        return EngineResult<GuestPropertyRecord>::failure(
+            EngineErrorCode::InvalidArgument,
+            "Bionic property info offset exceeds used data");
+    }
     const std::size_t info_offset =
         data_begin + static_cast<std::size_t>(offset);
-    if (offset == 0U || info_offset < data_begin || info_offset > data_end ||
-        data_end - info_offset < kPropertyInfoFixedBytes ||
+    if (data_end - info_offset < kPropertyInfoFixedBytes ||
         (offset % alignof(std::uint32_t)) != 0U) {
         return EngineResult<GuestPropertyRecord>::failure(
             EngineErrorCode::InvalidArgument,
