@@ -1954,6 +1954,40 @@ int main() {
     assert(!oversized_sdk_version.ok());
     assert(oversized_sdk_version.error.code == EngineErrorCode::ResourceExhausted);
 
+    GuestLinkerConfigOptions vndk_linker_options;
+    vndk_linker_options.vndk_version = "30";
+    GuestLinkerConfigParser vndk_linker_parser(vndk_linker_options);
+    const std::string vndk_linker_config =
+        "[system]\\n"
+        "namespace.default.search.paths = /system/${LIB}/vndk${VNDK_VER}:/apex/com.android.vndk.${VNDK_APEX_VER}/lib64\\n"
+        "namespace.default.permitted.paths = /system/${LIB}/vndk${VNDK_VER}\\n";
+    const auto parsed_vndk_config = vndk_linker_parser.parse_section(
+        vndk_linker_config, "system");
+    assert(parsed_vndk_config.ok());
+    assert(parsed_vndk_config.value.namespaces[0].search_paths.size() == 2U);
+    assert(parsed_vndk_config.value.namespaces[0].search_paths[0] ==
+        "/system/lib64/vndk-30");
+    assert(parsed_vndk_config.value.namespaces[0].search_paths[1] ==
+        "/apex/com.android.vndk.v30/lib64");
+    assert(parsed_vndk_config.value.namespaces[0].permitted_paths[0] ==
+        "/system/lib64/vndk-30");
+
+    GuestLinkerConfigOptions current_vndk_options;
+    current_vndk_options.vndk_version = "current";
+    GuestLinkerConfigParser current_vndk_parser(current_vndk_options);
+    const auto current_vndk_config = current_vndk_parser.parse_section(
+        vndk_linker_config, "system");
+    assert(current_vndk_config.ok());
+    assert(current_vndk_config.value.namespaces[0].search_paths[0] ==
+        "/system/lib64/vndk");
+    assert(current_vndk_config.value.namespaces[0].search_paths[1] ==
+        "/apex/com.android.vndk/lib64");
+
+    GuestLinkerConfigOptions invalid_vndk_options;
+    invalid_vndk_options.vndk_version = "../30";
+    GuestLinkerConfigParser invalid_vndk_parser(invalid_vndk_options);
+    assert(!invalid_vndk_parser.parse_section(vndk_linker_config, "system").ok());
+
     const auto oversized_guest_linker_config = load_guest_linker_config(
         linker_config_reader, "/system/bin/app_process64", linker_config_parser, 8U);
     assert(!oversized_guest_linker_config.ok());
