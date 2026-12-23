@@ -14,7 +14,8 @@ namespace zerodroid::userspace {
 namespace {
 
 bool contains_whitespace_or_control(const std::string& value) noexcept {
-    for (const unsigned char character : value) {
+    for (const char raw_character : value) {
+        const auto character = static_cast<unsigned char>(raw_character);
         if (character <= 0x20U || character == 0x7fU) {
             return true;
         }
@@ -22,14 +23,78 @@ bool contains_whitespace_or_control(const std::string& value) noexcept {
     return false;
 }
 
+bool valid_utf8(const std::string& value) noexcept {
+    std::size_t index = 0U;
+    while (index < value.size()) {
+        const auto first = static_cast<unsigned char>(value[index]);
+        if (first <= 0x7fU) {
+            ++index;
+            continue;
+        }
+
+        std::size_t continuation_count = 0U;
+        std::uint32_t code_point = 0U;
+        if (first >= 0xc2U && first <= 0xdfU) {
+            continuation_count = 1U;
+            code_point = static_cast<std::uint32_t>(first & 0x1fU);
+        } else if (first >= 0xe0U && first <= 0xefU) {
+            continuation_count = 2U;
+            code_point = static_cast<std::uint32_t>(first & 0x0fU);
+        } else if (first >= 0xf0U && first <= 0xf4U) {
+            continuation_count = 3U;
+            code_point = static_cast<std::uint32_t>(first & 0x07U);
+        } else {
+            return false;
+        }
+
+        if (continuation_count > value.size() - index - 1U) {
+            return false;
+        }
+        for (std::size_t offset = 1U; offset <= continuation_count; ++offset) {
+            const auto continuation =
+                static_cast<unsigned char>(value[index + offset]);
+            if ((continuation & 0xc0U) != 0x80U) {
+                return false;
+            }
+            code_point = (code_point << 6U) |
+                static_cast<std::uint32_t>(continuation & 0x3fU);
+        }
+        if ((continuation_count == 1U && code_point < 0x80U) ||
+            (continuation_count == 2U && code_point < 0x800U) ||
+            (continuation_count == 3U && code_point < 0x10000U) ||
+            (code_point >= 0xd800U && code_point <= 0xdfffU) ||
+            code_point > 0x10ffffU) {
+            return false;
+        }
+        index += continuation_count + 1U;
+    }
+    return true;
+}
+
 bool valid_property_pattern(
     const std::string& value,
     const std::size_t maximum_bytes) noexcept {
-    return !value.empty() &&
-        value.size() <= maximum_bytes &&
-        value.find('\0') == std::string::npos &&
-        !contains_whitespace_or_control(value) &&
-        value.find('*') == std::string::npos;
+    if (value.empty() || value.size() > maximum_bytes ||
+        value.find('\0') != std::string::npos ||
+        contains_whitespace_or_control(value)) {
+        return false;
+    }
+    for (const char raw_character : value) {
+        const auto character = static_cast<unsigned char>(raw_character);
+        const bool alpha_numeric =
+            (character >= static_cast<unsigned char>('a') &&
+             character <= static_cast<unsigned char>('z')) ||
+            (character >= static_cast<unsigned char>('A') &&
+             character <= static_cast<unsigned char>('Z')) ||
+            (character >= static_cast<unsigned char>('0') &&
+             character <= static_cast<unsigned char>('9'));
+        if (!alpha_numeric && character != static_cast<unsigned char>('.') &&
+            character != static_cast<unsigned char>('_') &&
+            character != static_cast<unsigned char>('-')) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool valid_security_context(
@@ -52,7 +117,7 @@ bool valid_security_context(
             component_start = index + 1U;
         }
     }
-    return separators == 4U;
+    return separators >= 4U;
 }
 
 std::vector<std::string> tokenize(const std::string& line) {
@@ -113,7 +178,7 @@ bool valid_unsigned_integer(const std::string& value) {
 }
 
 bool valid_double(const std::string& value) {
-    if (value.empty()) {
+    if (value.empty() || contains_whitespace_or_control(value)) {
         return false;
     }
     errno = 0;
@@ -138,7 +203,7 @@ EngineResult<bool> validate_entry_value(
     bool valid = false;
     switch (*entry.value_type) {
         case GuestPropertyValueType::String:
-            valid = true;
+            valid = valid_utf8(value);
             break;
         case GuestPropertyValueType::Boolean:
             valid = value == "true" || value == "false" ||
