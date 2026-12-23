@@ -1,5 +1,7 @@
 #include "zerodroid/userspace_engine/guest_property_authorization_policy.h"
 
+#include "zerodroid/userspace_engine/guest_property_area.h"
+
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -58,6 +60,36 @@ void test_security_context_rule_requires_nonempty_peer_context() {
     CHECK(policy.authorize_set(peer, "test.value", "payload").value);
 }
 
+void test_context_policy_dispatches_property_service_writes() {
+    GuestPropertyArea area;
+    GuestPropertyAreaWriter writer(area);
+    std::vector<GuestPropertyContextAccessRule> rules;
+    rules.push_back(GuestPropertyContextAccessRule{
+        "u:object_r:test_prop:s0", {1000U}, {}, {}});
+    GuestPropertyContextAuthorizationPolicy policy(make_contexts(), std::move(rules));
+    GuestPropertyServiceDaemon daemon(77U, policy, writer);
+
+    const auto encoded = GuestPropertyServiceProtocol::encode_set_request(
+        GuestPropertyProtocolVersion::LengthPrefixedV2,
+        GuestPropertySetRequest{"test.dispatch", "integrated"});
+    CHECK(encoded.ok());
+    const auto accepted = daemon.handle_request(
+        GuestPropertyProtocolVersion::LengthPrefixedV2, encoded.value, make_peer());
+    CHECK(accepted.accepted);
+    CHECK(accepted.service_error == kGuestPropertyServiceSuccess);
+    const auto stored = area.read_property("test.dispatch", 92U);
+    CHECK(stored.ok() && stored.value == "integrated");
+
+    const auto invalid_value = GuestPropertyServiceProtocol::encode_set_request(
+        GuestPropertyProtocolVersion::LengthPrefixedV2,
+        GuestPropertySetRequest{"persist.feature.enabled", "enabled"});
+    CHECK(invalid_value.ok());
+    const auto rejected = daemon.handle_request(
+        GuestPropertyProtocolVersion::LengthPrefixedV2, invalid_value.value, make_peer());
+    CHECK(!rejected.accepted);
+    CHECK(rejected.service_error == kGuestPropertyServiceErrorInvalidValue);
+}
+
 void test_empty_rules_and_invalid_identity_fail_closed() {
     GuestPropertyContextAuthorizationPolicy policy(make_contexts(), {});
     auto peer = make_peer();
@@ -74,6 +106,7 @@ void test_empty_rules_and_invalid_identity_fail_closed() {
 int main() {
     test_uid_and_gid_rules_are_explicit();
     test_security_context_rule_requires_nonempty_peer_context();
+    test_context_policy_dispatches_property_service_writes();
     test_empty_rules_and_invalid_identity_fail_closed();
     return 0;
 }
