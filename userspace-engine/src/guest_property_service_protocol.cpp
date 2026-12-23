@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <new>
 
 namespace zerodroid::userspace {
 namespace {
@@ -50,10 +51,6 @@ bool valid_name(const std::string& name, std::size_t maximum) noexcept {
 
 bool valid_value(const std::string& value) noexcept {
     return value.find('\0') == std::string::npos;
-}
-
-EngineError protocol_error(const char* message) {
-    return EngineError{EngineErrorCode::InvalidArgument, message};
 }
 
 }  // namespace
@@ -159,13 +156,19 @@ GuestPropertyServiceProtocol::decode_set_request(
             static_cast<std::ptrdiff_t>(limits.legacy_value_bytes);
         const auto name_zero = std::find(name_begin, name_end, 0U);
         const auto value_zero = std::find(name_end, value_end, 0U);
-        if (name_zero == name_end || value_zero == value_end) {
+        if (name_zero == name_end || value_zero == value_end ||
+            std::any_of(name_zero + 1, name_end, [](std::uint8_t byte) { return byte != 0U; }) ||
+            std::any_of(value_zero + 1, value_end, [](std::uint8_t byte) { return byte != 0U; })) {
             return EngineResult<GuestPropertySetRequest>::failure(
                 EngineErrorCode::InvalidArgument,
-                "Legacy Guest property fields are not NUL terminated");
+                "Legacy Guest property fields are not NUL terminated or have nonzero padding");
         }
-        request.name.assign(name_begin, name_zero);
-        request.value.assign(name_end, value_zero);
+        request.name.assign(
+            reinterpret_cast<const char*>(&*name_begin),
+            static_cast<std::size_t>(std::distance(name_begin, name_zero)));
+        request.value.assign(
+            reinterpret_cast<const char*>(&*name_end),
+            static_cast<std::size_t>(std::distance(name_end, value_zero)));
     } else if (version == GuestPropertyProtocolVersion::LengthPrefixedV2) {
         if (command != kGuestPropertyCommandSetV2) {
             return EngineResult<GuestPropertySetRequest>::failure(
@@ -191,7 +194,14 @@ GuestPropertyServiceProtocol::decode_set_request(
                 EngineErrorCode::InvalidArgument, "Invalid V2 Guest property value length");
         }
         request.value.assign(
-            message.begin() + static_cast<std::ptrdiff_t>(offset), message.end());
+            reinterpret_cast<const char*>(message.data() + offset),
+            static_cast<std::size_t>(value_length));
+        if (request.value.size() >= limits.legacy_value_bytes &&
+            request.name.compare(0U, 3U, "ro.") != 0) {
+            return EngineResult<GuestPropertySetRequest>::failure(
+                EngineErrorCode::ResourceExhausted,
+                "V2 non-ro property value exceeds the Bionic value limit");
+        }
     } else {
         return EngineResult<GuestPropertySetRequest>::failure(
             EngineErrorCode::InvalidArgument, "Unsupported Guest property protocol version");
