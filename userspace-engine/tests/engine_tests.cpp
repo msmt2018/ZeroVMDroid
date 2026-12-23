@@ -1564,6 +1564,25 @@ int main() {
         "/system/bin/app", exported_soname_root,
         address_space, exported_soname_reader).ok());
 
+    GuestObjectGraphOptions allow_all_namespace_options{};
+    allow_all_namespace_options.default_namespace = "system";
+    allow_all_namespace_options.namespaces = {
+        {"system", {"/system/lib"}, {"vendor"}, {}, {}, false, false, {}, false, {"vendor"}},
+        {"vendor", {"/vendor/lib"}, {}}
+    };
+    GuestObjectGraphLoader allow_all_namespace_loader(allow_all_namespace_options);
+    const auto allow_all_namespace_root = make_soname_graph_aarch64_elf(
+        "app", {"libnot_predeclared.so"});
+    MapGuestFileReader allow_all_namespace_reader({
+        {"/vendor/lib/libnot_predeclared.so",
+         make_soname_graph_aarch64_elf("libnot_predeclared.so", {})}
+    });
+    const auto allow_all_namespace_graph = allow_all_namespace_loader.load(
+        "/system/bin/app", allow_all_namespace_root,
+        address_space, allow_all_namespace_reader);
+    assert(allow_all_namespace_graph.ok());
+    assert(allow_all_namespace_graph.value.objects.size() == 2U);
+
     GuestObjectGraphOptions denied_namespace_options{};
     denied_namespace_options.default_namespace = "system";
     denied_namespace_options.namespaces = {
@@ -1725,6 +1744,7 @@ int main() {
         "[system]\n"
         "additional.namespaces = vendor\n"
         "additional.namespaces += apex\n"
+        "additional.namespaces += framework\n"
         "namespace.default.isolated = true\n"
         "namespace.default.search.paths = /system/\u0024{LIB}\n"
         "namespace.default.permitted.paths = /system/\u0024{LIB}\n"
@@ -1737,6 +1757,8 @@ int main() {
         "namespace.vendor.search.paths = /vendor/\u0024{LIB}\n"
         "namespace.vendor.permitted.paths = /vendor/\u0024{LIB}\n"
         "namespace.vendor.allowed_libs = libvendor.so:libvendor_ext.so\n"
+        "namespace.vendor.visible = true\n"
+        "namespace.default.link.framework.allow_all_shared_libs = true\n"
         "namespace.apex.search.paths = /apex/com.android.runtime/lib64\n";
     GuestLinkerConfigParser linker_config_parser;
     const auto parsed_linker_config = linker_config_parser.parse_for_executable(
@@ -1744,11 +1766,14 @@ int main() {
     assert(parsed_linker_config.ok());
     assert(parsed_linker_config.value.section_name == "system");
     assert(parsed_linker_config.value.default_namespace == "default");
-    assert(parsed_linker_config.value.namespaces.size() == 3U);
+    assert(parsed_linker_config.value.namespaces.size() == 4U);
     assert(parsed_linker_config.value.namespaces[0].isolated);
     assert(parsed_linker_config.value.namespaces[0].search_paths[0] == "/system/lib64");
     assert(parsed_linker_config.value.namespaces[0].linked_namespaces.size() == 2U);
     assert(parsed_linker_config.value.namespaces[0].linked_namespace_libraries.at("vendor").size() == 3U);
+    assert(parsed_linker_config.value.namespaces[1].visible);
+    assert(parsed_linker_config.value.namespaces[0].linked_namespaces_allow_all_shared_libraries.size() == 1U);
+    assert(parsed_linker_config.value.namespaces[0].linked_namespaces_allow_all_shared_libraries[0] == "framework");
     assert(parsed_linker_config.value.namespaces[1].search_paths[0] == "/vendor/lib64");
     assert(parsed_linker_config.value.namespaces[1].has_allowed_libraries);
     assert(parsed_linker_config.value.namespaces[1].allowed_libraries.size() == 2U);
@@ -1761,10 +1786,23 @@ int main() {
         "[system]\nnamespace.default.allowed_libs = libc.so\n"
         "namespace.default.whitelisted = libm.so\n", "system");
     assert(!conflicting_library_policy.ok());
+    const auto malformed_visible_config = linker_config_parser.parse_section(
+        "[system]\nnamespace.default.visible = yes\n", "system");
+    assert(!malformed_visible_config.ok());
+    const auto conflicting_link_policy = linker_config_parser.parse_section(
+        "[system]\nadditional.namespaces = vendor\n"
+        "namespace.default.links = vendor\n"
+        "namespace.default.link.vendor.shared_libs = libc.so\n"
+        "namespace.default.link.vendor.allow_all_shared_libs = true\n", "system");
+    assert(!conflicting_link_policy.ok());
+    const auto missing_link_policy = linker_config_parser.parse_section(
+        "[system]\nadditional.namespaces = vendor\n"
+        "namespace.default.links = vendor\n", "system");
+    assert(!missing_link_policy.ok());
     auto graph_options = make_guest_object_graph_options(parsed_linker_config.value);
     assert(graph_options.ok());
     assert(graph_options.value.default_namespace == "default");
-    assert(graph_options.value.namespaces.size() == 3U);
+    assert(graph_options.value.namespaces.size() == 4U);
     assert(graph_options.value.maximum_objects == 256U);
     const auto missing_linker_section = linker_config_parser.parse_section(
         bionic_linker_config, "missing");
@@ -1787,7 +1825,7 @@ int main() {
         linker_config_reader, "/system/bin/app_process64", linker_config_parser);
     assert(loaded_graph_options.ok());
     assert(loaded_graph_options.value.default_namespace == "default");
-    assert(loaded_graph_options.value.namespaces.size() == 3U);
+    assert(loaded_graph_options.value.namespaces.size() == 4U);
     const auto missing_guest_linker_config = load_guest_linker_config(
         missing_dependency_reader, "/system/bin/app_process64", linker_config_parser);
     assert(!missing_guest_linker_config.ok());
