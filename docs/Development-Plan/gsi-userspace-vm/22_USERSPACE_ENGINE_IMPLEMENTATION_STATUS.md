@@ -21,6 +21,7 @@ ELF64 loading and the ARM64 ABI data contract.
 | `userspace-engine/include/zerodroid/userspace_engine/guest_fd_table.h` | Per-instance Guest FD API | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_fd_table.cpp` | Host FD ownership, duplicate, lookup and cleanup | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_file_reader.h` | Bounded Guest VFS file-reader interface for interpreter loading | SOURCE-WRITTEN |
+| `userspace-engine/include/zerodroid/userspace_engine/guest_property_reader.h` | Instance-scoped Guest Android property reader; no Host property fallback | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_process.h` | Process state, snapshot, transactional exec and interpreter ownership API | SOURCE-WRITTEN |
 | `userspace-engine/src/guest_process.cpp` | Candidate executable/interpreter load, bounded PT_INTERP path validation, rollback and disabled execution gate | SOURCE-WRITTEN |
 | `userspace-engine/include/zerodroid/userspace_engine/guest_initial_stack.h` | Bounded argv/envp/auxv initial-stack contract | SOURCE-WRITTEN |
