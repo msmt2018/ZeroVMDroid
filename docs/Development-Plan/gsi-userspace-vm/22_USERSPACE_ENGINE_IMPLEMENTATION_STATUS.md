@@ -793,7 +793,7 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - The parsed property set is copied into owned strings and sorted for bounded binary-search reads. A caller can safely keep the resulting reader after the source image buffer has been released.
 - The parser intentionally rejects the legacy `0x45434f76` compatibility area version and any other unknown layout. Legacy TOC-based property areas and later long-value/flagged `prop_info` variants need separate versioned decoders; they are not silently interpreted as this layout.
 - Added synthetic binary fixtures covering successful reads, missing/short reads, header/version rejection, invalid `bytes_used`, out-of-range offsets, cycles, malformed names/values, dirty serials and configured limits.
-- Source commit: `178d2737c487144b9cb42f41ef6daad7d4694857`, `5e86079dff25417b1a8feb407991a056a6fe6023`, `ba35268b7c7abf880774124840a614b21eab54d9`.
-- Test/CMake commits: `5ed81741ad7f93d27aba425be1d86b7a5e30db65`, `<test-fixture-fix-commit>`, `<source-bounds-fix-commit>`, `<cmake-commit>`.
+- Source commit: `178d2737c487144b9cb42f41ef6daad7d4694857`, `5e86079dff25417b1a8feb407991a056a6fe6023`, `ba35268b7c7abf880774124840a614b21eab54d9`, `c551f2b3ed262a932e91dbd78ecd62231f7395bd`.
+- Test/CMake commits: `5ed81741ad7f93d27aba425be1d86b7a5e30db65`, `dd2391c73d23a81174a615b7faebb0d61099acc9`, `c551f2b3ed262a932e91dbd78ecd62231f7395bd`, `0a309968912f4dd319aa5f0fedc07be626e70a80`, `c551f2b3ed262a932e91dbd78ecd62231f7395bd`.
 - AOSP references: `libc/bionic/system_properties.cpp` at commit `c2c36b661cf80f88305fc15907a6df16a0342862`, including the area header, trie node, property info, magic/version and property service socket implementation.
 - This parser is source-written, not yet CI-verified. It does not implement the Guest property-service Unix-domain socket, SELinux authorization, shared-memory publication or live mutation notifications.
