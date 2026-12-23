@@ -61,11 +61,11 @@ std::vector<std::uint8_t> make_valid_area() {
     constexpr std::uint32_t kRootOffset = 0U;
     constexpr std::uint32_t kRoOffset = 20U;
     constexpr std::uint32_t kBuildOffset = 44U;
-    constexpr std::uint32_t kSdkOffset = 72U;
-    constexpr std::uint32_t kLocaleOffset = 196U;
-    constexpr std::uint32_t kSdkInfoOffset = 224U;
-    constexpr std::uint32_t kLocaleInfoOffset = 328U;
-    constexpr std::size_t kBytesUsed = 432U;
+    constexpr std::uint32_t kLocaleOffset = 72U;
+    constexpr std::uint32_t kSdkOffset = 100U;
+    constexpr std::uint32_t kSdkInfoOffset = 128U;
+    constexpr std::uint32_t kLocaleInfoOffset = 240U;
+    constexpr std::size_t kBytesUsed = 348U;
 
     std::vector<std::uint8_t> bytes(kHeaderBytes + kBytesUsed, 0U);
     write_u32(bytes, 0U, static_cast<std::uint32_t>(kBytesUsed));
@@ -75,15 +75,12 @@ std::vector<std::uint8_t> make_valid_area() {
 
     write_node(bytes, kRootOffset, 0U, 0U, 0U, 0U, kRoOffset, "");
     write_node(bytes, kRoOffset, 2U, 0U, 0U, 0U, kBuildOffset, "ro");
-    write_node(bytes, kBuildOffset, 5U, 0U, 0U, 0U, kSdkOffset, "build");
-    write_node(bytes, kSdkOffset, 6U, kSdkInfoOffset, 0U, 0U, 0U, "sdk");
+    write_node(bytes, kBuildOffset, 5U, 0U, 0U, kLocaleOffset, kSdkOffset, "build");
     write_node(bytes, kLocaleOffset, 6U, kLocaleInfoOffset, 0U, 0U, 0U,
                "locale");
+    write_node(bytes, kSdkOffset, 3U, kSdkInfoOffset, 0U, 0U, 0U, "sdk");
     write_property(bytes, kSdkInfoOffset, "ro.build.sdk", "35");
     write_property(bytes, kLocaleInfoOffset, "ro.locale", "en-GB");
-
-    // Add the second root child as a sibling of "ro".
-    write_u32(bytes, kHeaderBytes + kRoOffset + 12U, kLocaleOffset);
     return bytes;
 }
 
@@ -153,19 +150,19 @@ void test_trie_corruption_rejection() {
 
 void test_property_record_validation() {
     auto bad_serial = make_valid_area();
-    write_u32(bad_serial, kHeaderBytes + 224U, 0x02000001U);
+    write_u32(bad_serial, kHeaderBytes + 128U, 0x02000001U);
     auto result = GuestPropertyAreaImage::parse(std::move(bad_serial));
     assert(!result.ok());
     assert(result.error.code == EngineErrorCode::InvalidState);
 
     auto bad_value_terminator = make_valid_area();
-    bad_value_terminator[kHeaderBytes + 224U + 4U + 2U] =
+    bad_value_terminator[kHeaderBytes + 128U + 4U + 2U] =
         static_cast<std::uint8_t>('x');
     result = GuestPropertyAreaImage::parse(std::move(bad_value_terminator));
     assert(!result.ok());
 
     auto bad_property_name = make_valid_area();
-    bad_property_name[kHeaderBytes + 224U + kInfoBytes] =
+    bad_property_name[kHeaderBytes + 128U + kInfoBytes] =
         static_cast<std::uint8_t>('x');
     result = GuestPropertyAreaImage::parse(std::move(bad_property_name));
     assert(!result.ok());
