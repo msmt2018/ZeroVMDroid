@@ -2013,7 +2013,7 @@ int main() {
     assert(current_vndk_config.value.namespaces[0].search_paths[0] ==
         "/system/lib64/vndk");
     assert(current_vndk_config.value.namespaces[0].search_paths[1] ==
-        "/apex/com.android.vndk/lib64");
+        "/apex/com.android.vndk./lib64");
 
     const std::string guest_property_linker_config =
         "dir.system = /system/bin\n"
