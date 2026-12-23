@@ -605,3 +605,23 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - Fresh Linux C++17 Debug/Release CI is required before this parser is marked
   compiled or unit-tested. Android NDK, device and real GSI validation remain
   outstanding.
+
+
+### 2026-12-23 — Linkerconfig to object-graph adapter
+
+- Added `make_guest_object_graph_options()` to transfer the parsed Bionic
+  namespace model into `GuestObjectGraphOptions`, while preserving caller
+  resource limits and other graph-loader options.
+- The adapter verifies a present default namespace, unique namespace names,
+  valid link targets and explicit non-empty cross-namespace shared-library
+  allowlists. Missing export policy fails closed rather than silently widening
+  visibility.
+- Added test assertions for successful options conversion and preservation of
+  the default graph object limit.
+- CI run `51277951328` validates the line-ending fixture correction; later
+  adapter commits have separate queued/running CI runs. Do not treat this
+  feature slice as fully verified until the latest Debug and Release jobs pass.
+- Commits: `0e139af7d89f437e2eab01c5122cb1bf8304f620`,
+  `96648cfc78a79aebddbb58597fa50cf9e984bd3b`,
+  `ed20bf46a645e1cfff585035900c28720e07791a`,
+  `f8b2ca0dfeb4a1603974597df1386496fb7a8a4b`.
