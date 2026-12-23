@@ -230,7 +230,7 @@ PosixGuestPropertySocketTransport::transact(
             endpoint.error.code, endpoint.error.message);
     }
     if (endpoint.value.empty() ||
-        endpoint.value.find('\\0') != std::string::npos ||
+        endpoint.value.find('\0') != std::string::npos ||
         endpoint.value.size() >= sizeof(sockaddr_un::sun_path)) {
         return EngineResult<std::vector<std::uint8_t>>::failure(
             EngineErrorCode::InvalidArgument,
