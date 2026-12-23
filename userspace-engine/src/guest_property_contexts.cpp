@@ -1,0 +1,360 @@
+#include "zerodroid/userspace_engine/guest_property_contexts.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <cmath>
+#include <cstdlib>
+#include <limits>
+#include <locale>
+#include <sstream>
+#include <string>
+#include <utility>
+
+namespace zerodroid::userspace {
+namespace {
+
+bool contains_whitespace_or_control(const std::string& value) noexcept {
+    for (const unsigned char character : value) {
+        if (character <= 0x20U || character == 0x7fU) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool valid_property_pattern(
+    const std::string& value,
+    const std::size_t maximum_bytes) noexcept {
+    return !value.empty() &&
+        value.size() <= maximum_bytes &&
+        value.find('\0') == std::string::npos &&
+        !contains_whitespace_or_control(value) &&
+        value.find('*') == std::string::npos;
+}
+
+bool valid_security_context(
+    const std::string& value,
+    const std::size_t maximum_bytes) noexcept {
+    if (value.empty() || value.size() > maximum_bytes ||
+        value.find('\0') != std::string::npos ||
+        contains_whitespace_or_control(value)) {
+        return false;
+    }
+
+    std::size_t separators = 0U;
+    std::size_t component_start = 0U;
+    for (std::size_t index = 0U; index <= value.size(); ++index) {
+        if (index == value.size() || value[index] == ':') {
+            if (index == component_start) {
+                return false;
+            }
+            ++separators;
+            component_start = index + 1U;
+        }
+    }
+    return separators == 4U;
+}
+
+std::vector<std::string> tokenize(const std::string& line) {
+    std::istringstream stream(line);
+    stream.imbue(std::locale::classic());
+    std::vector<std::string> tokens;
+    std::string token;
+    while (stream >> token) {
+        tokens.push_back(std::move(token));
+    }
+    return tokens;
+}
+
+std::optional<GuestPropertyValueType> parse_value_type(const std::string& token) {
+    if (token == "string") {
+        return GuestPropertyValueType::String;
+    }
+    if (token == "bool") {
+        return GuestPropertyValueType::Boolean;
+    }
+    if (token == "int") {
+        return GuestPropertyValueType::Integer;
+    }
+    if (token == "uint") {
+        return GuestPropertyValueType::UnsignedInteger;
+    }
+    if (token == "double") {
+        return GuestPropertyValueType::Double;
+    }
+    if (token == "enum") {
+        return GuestPropertyValueType::Enum;
+    }
+    return std::nullopt;
+}
+
+bool valid_signed_integer(const std::string& value) {
+    if (value.empty()) {
+        return false;
+    }
+    std::istringstream stream(value);
+    stream.imbue(std::locale::classic());
+    stream >> std::noskipws;
+    std::int64_t parsed = 0;
+    stream >> parsed;
+    return stream && stream.peek() == std::char_traits<char>::eof();
+}
+
+bool valid_unsigned_integer(const std::string& value) {
+    if (value.empty() || value.front() == '-') {
+        return false;
+    }
+    std::istringstream stream(value);
+    stream.imbue(std::locale::classic());
+    stream >> std::noskipws;
+    std::uint64_t parsed = 0U;
+    stream >> parsed;
+    return stream && stream.peek() == std::char_traits<char>::eof();
+}
+
+bool valid_double(const std::string& value) {
+    if (value.empty()) {
+        return false;
+    }
+    errno = 0;
+    char* end = nullptr;
+    const double parsed = std::strtod(value.c_str(), &end);
+    return errno != ERANGE && end == value.c_str() + value.size() &&
+        end != value.c_str() && std::isfinite(parsed);
+}
+
+EngineResult<bool> validate_entry_value(
+    const GuestPropertyContextEntry& entry,
+    const std::string& value) {
+    if (value.find('\0') != std::string::npos) {
+        return EngineResult<bool>::failure(
+            EngineErrorCode::InvalidArgument,
+            "Guest property value contains a NUL byte");
+    }
+    if (!entry.value_type.has_value()) {
+        return EngineResult<bool>::success(true);
+    }
+
+    bool valid = false;
+    switch (*entry.value_type) {
+        case GuestPropertyValueType::String:
+            valid = true;
+            break;
+        case GuestPropertyValueType::Boolean:
+            valid = value == "true" || value == "false" ||
+                value == "1" || value == "0";
+            break;
+        case GuestPropertyValueType::Integer:
+            valid = valid_signed_integer(value);
+            break;
+        case GuestPropertyValueType::UnsignedInteger:
+            valid = valid_unsigned_integer(value);
+            break;
+        case GuestPropertyValueType::Double:
+            valid = valid_double(value);
+            break;
+        case GuestPropertyValueType::Enum:
+            valid = std::find(
+                entry.enum_values.begin(), entry.enum_values.end(), value) !=
+                entry.enum_values.end();
+            break;
+    }
+
+    if (!valid) {
+        return EngineResult<bool>::failure(
+            EngineErrorCode::InvalidArgument,
+            "Guest property value does not satisfy its property_contexts type");
+    }
+    return EngineResult<bool>::success(true);
+}
+
+}  // namespace
+
+GuestPropertyContexts::GuestPropertyContexts(
+    std::vector<GuestPropertyContextEntry> entries)
+    : entries_(std::move(entries)) {}
+
+EngineResult<GuestPropertyContexts> GuestPropertyContexts::parse(
+    const std::string_view contents,
+    const GuestPropertyContextParserOptions options) {
+    if (options.maximum_file_bytes == 0U ||
+        options.maximum_entries == 0U ||
+        options.maximum_line_bytes == 0U ||
+        options.maximum_property_name_bytes == 0U ||
+        options.maximum_context_bytes == 0U ||
+        options.maximum_enum_values == 0U ||
+        contents.size() > options.maximum_file_bytes) {
+        return EngineResult<GuestPropertyContexts>::failure(
+            EngineErrorCode::InvalidArgument,
+            "Guest property_contexts input or parser limits are invalid");
+    }
+
+    std::vector<GuestPropertyContextEntry> entries;
+    std::size_t line_number = 0U;
+    std::size_t offset = 0U;
+    while (offset < contents.size()) {
+        const std::size_t line_end = contents.find('\n', offset);
+        const std::size_t actual_end =
+            line_end == std::string_view::npos ? contents.size() : line_end;
+        std::string line(contents.substr(offset, actual_end - offset));
+        ++line_number;
+        offset = line_end == std::string_view::npos ? contents.size() : line_end + 1U;
+
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        if (line.size() > options.maximum_line_bytes) {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::InvalidArgument,
+                "Guest property_contexts line " + std::to_string(line_number) +
+                    " exceeds the configured limit");
+        }
+
+        const std::size_t comment = line.find('#');
+        if (comment != std::string::npos) {
+            line.resize(comment);
+        }
+        const std::vector<std::string> tokens = tokenize(line);
+        if (tokens.empty()) {
+            continue;
+        }
+        if (tokens.size() < 3U) {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::InvalidArgument,
+                "Guest property_contexts line " + std::to_string(line_number) +
+                    " requires property, context, and exact/prefix operation");
+        }
+        if (entries.size() >= options.maximum_entries) {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::ResourceExhausted,
+                "Guest property_contexts entry limit exceeded");
+        }
+
+        GuestPropertyContextEntry entry{};
+        entry.property_name = tokens[0U];
+        entry.security_context = tokens[1U];
+        if (!valid_property_pattern(
+                entry.property_name, options.maximum_property_name_bytes) ||
+            !valid_security_context(
+                entry.security_context, options.maximum_context_bytes)) {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::InvalidArgument,
+                "Guest property_contexts line " + std::to_string(line_number) +
+                    " has an invalid property pattern or security context");
+        }
+
+        if (tokens[2U] == "exact") {
+            entry.match = GuestPropertyContextMatch::Exact;
+        } else if (tokens[2U] == "prefix") {
+            entry.match = GuestPropertyContextMatch::Prefix;
+        } else {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::InvalidArgument,
+                "Guest property_contexts line " + std::to_string(line_number) +
+                    " must declare exact or prefix matching");
+        }
+
+        if (tokens.size() >= 4U) {
+            const auto value_type = parse_value_type(tokens[3U]);
+            if (!value_type.has_value()) {
+                return EngineResult<GuestPropertyContexts>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "Guest property_contexts line " + std::to_string(line_number) +
+                        " declares an unsupported property value type");
+            }
+            entry.value_type = value_type;
+            if (*value_type == GuestPropertyValueType::Enum) {
+                if (tokens.size() < 5U ||
+                    tokens.size() - 4U > options.maximum_enum_values) {
+                    return EngineResult<GuestPropertyContexts>::failure(
+                        EngineErrorCode::InvalidArgument,
+                        "Guest property_contexts enum requires a bounded non-empty value list");
+                }
+                for (std::size_t index = 4U; index < tokens.size(); ++index) {
+                    if (tokens[index].find_first_of(" \t\r\n") != std::string::npos ||
+                        tokens[index].find('\0') != std::string::npos) {
+                        return EngineResult<GuestPropertyContexts>::failure(
+                            EngineErrorCode::InvalidArgument,
+                            "Guest property_contexts enum value is invalid");
+                    }
+                    if (std::find(
+                            entry.enum_values.begin(),
+                            entry.enum_values.end(),
+                            tokens[index]) != entry.enum_values.end()) {
+                        return EngineResult<GuestPropertyContexts>::failure(
+                            EngineErrorCode::InvalidArgument,
+                            "Guest property_contexts enum contains a duplicate value");
+                    }
+                    entry.enum_values.push_back(tokens[index]);
+                }
+            } else if (tokens.size() != 4U) {
+                return EngineResult<GuestPropertyContexts>::failure(
+                    EngineErrorCode::InvalidArgument,
+                    "Guest property_contexts non-enum type cannot have extra tokens");
+            }
+        }
+
+        const auto duplicate = std::find_if(
+            entries.begin(), entries.end(), [&entry](const GuestPropertyContextEntry& existing) {
+                return existing.property_name == entry.property_name &&
+                    existing.match == entry.match;
+            });
+        if (duplicate != entries.end()) {
+            return EngineResult<GuestPropertyContexts>::failure(
+                EngineErrorCode::InvalidArgument,
+                "Guest property_contexts contains a duplicate exact/prefix rule");
+        }
+        entries.push_back(std::move(entry));
+    }
+
+    return EngineResult<GuestPropertyContexts>::success(
+        GuestPropertyContexts(std::move(entries)));
+}
+
+EngineResult<GuestPropertyContextEntry> GuestPropertyContexts::resolve(
+    const std::string& property_name) const {
+    if (property_name.empty() || property_name.find('\0') != std::string::npos) {
+        return EngineResult<GuestPropertyContextEntry>::failure(
+            EngineErrorCode::InvalidArgument,
+            "Guest property name is empty or contains a NUL byte");
+    }
+
+    const GuestPropertyContextEntry* best_prefix = nullptr;
+    for (const GuestPropertyContextEntry& entry : entries_) {
+        if (entry.match == GuestPropertyContextMatch::Exact) {
+            if (entry.property_name == property_name) {
+                return EngineResult<GuestPropertyContextEntry>::success(entry);
+            }
+            continue;
+        }
+        if (property_name.compare(0U, entry.property_name.size(), entry.property_name) == 0 &&
+            (best_prefix == nullptr ||
+             entry.property_name.size() > best_prefix->property_name.size())) {
+            best_prefix = &entry;
+        }
+    }
+
+    if (best_prefix != nullptr) {
+        return EngineResult<GuestPropertyContextEntry>::success(*best_prefix);
+    }
+    return EngineResult<GuestPropertyContextEntry>::failure(
+        EngineErrorCode::FileNotFound,
+        "Guest property has no matching property_contexts entry");
+}
+
+EngineResult<bool> GuestPropertyContexts::validate_value(
+    const std::string& property_name,
+    const std::string& value) const {
+    const auto entry = resolve(property_name);
+    if (!entry.ok()) {
+        return EngineResult<bool>::failure(entry.error.code, entry.error.message);
+    }
+    return validate_entry_value(entry.value, value);
+}
+
+const std::vector<GuestPropertyContextEntry>&
+GuestPropertyContexts::entries() const noexcept {
+    return entries_;
+}
+
+}  // namespace zerodroid::userspace
