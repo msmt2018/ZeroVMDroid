@@ -594,7 +594,7 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - The parsed model can be supplied to `GuestObjectGraphOptions::namespaces`.
   This first slice does not yet implement Bionic ASan/HWASan path overrides,
   target SDK version files, namespace visibility/export semantics,
-  `allowed_libs`/deprecated `whitelisted`, VNDK/APEX profile synthesis,
+  `allowed_libs`/deprecated `whitelisted`, or complete VNDK/APEX profile synthesis,
   or complete Bionic path-resolution behavior.
 - Source commits: `f13c1021f2a801a30459635a4e81ffdd8b9e9737`,
   `b6d158f6b979d84bc8209afbd6a8b1ce6395afa9`,
