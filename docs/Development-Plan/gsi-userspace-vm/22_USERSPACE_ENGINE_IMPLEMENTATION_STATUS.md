@@ -783,3 +783,17 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - AOSP references: Bionic obtains `ro.vndk.version` from the Guest property service, skips empty/`current` values, and prefixes the other values with the requested delimiter: `-` for VNDK and `v` for VNDK APEX.
 - This parser option is not yet wired to a Guest Android property service. The image/property metadata ingestion layer must supply the value before parsing. It does not synthesize VNDK metadata from partition names.
 - Source: https://android.googlesource.com/platform/bionic/+/7123abff5170eea24a895e673562815a11fa53ca/linker/linker_config.cpp
+
+
+### 2026-12-23 — Read-only Bionic property area image parser
+
+- Added `GuestPropertyAreaImage`, an owned immutable snapshot parser implementing `GuestPropertyReader`. It accepts bytes supplied by the Guest image/VFS layer and does not open Host property files or map arbitrary Host paths.
+- The supported wire profile is the current Bionic `PROP_AREA_MAGIC=0x504f5250`, `PROP_AREA_VERSION=0xfc6ed0ab` layout: 128-byte area header, 32-bit data-relative offsets, 32-bit trie segment lengths, a hybrid trie/BST and the fixed `prop_info` serial/value/name record.
+- Parsing validates image and `bytes_used` bounds, alignment, root-node shape, node/name/value terminators, property serial dirty state, trie BST ordering, full property-name agreement, duplicate references, cycles/shared nodes and configurable resource limits. It reads scalar fields with `memcpy` and never reinterprets untrusted bytes as native C++ structs.
+- The parsed property set is copied into owned strings and sorted for bounded binary-search reads. A caller can safely keep the resulting reader after the source image buffer has been released.
+- The parser intentionally rejects the legacy `0x45434f76` compatibility area version and any other unknown layout. Legacy TOC-based property areas and later long-value/flagged `prop_info` variants need separate versioned decoders; they are not silently interpreted as this layout.
+- Added synthetic binary fixtures covering successful reads, missing/short reads, header/version rejection, invalid `bytes_used`, out-of-range offsets, cycles, malformed names/values, dirty serials and configured limits.
+- Source commit: `178d2737c487144b9cb42f41ef6daad7d4694857`, `5e86079dff25417b1a8feb407991a056a6fe6023`, `ba35268b7c7abf880774124840a614b21eab54d9`.
+- Test/CMake commits: `5ed81741ad7f93d27aba425be1d86b7a5e30db65`, `<test-fixture-fix-commit>`, `<source-bounds-fix-commit>`, `<cmake-commit>`.
+- AOSP references: `libc/bionic/system_properties.cpp` at commit `c2c36b661cf80f88305fc15907a6df16a0342862`, including the area header, trie node, property info, magic/version and property service socket implementation.
+- This parser is source-written, not yet CI-verified. It does not implement the Guest property-service Unix-domain socket, SELinux authorization, shared-memory publication or live mutation notifications.
