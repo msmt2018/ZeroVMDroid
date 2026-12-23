@@ -20,6 +20,28 @@ std::string trim(std::string value) {
     return value.substr(first, last - first + 1U);
 }
 
+bool valid_vndk_version(const std::string& value) {
+    if (value.empty() || value == "current") {
+        return true;
+    }
+    if (value.size() > 16U) {
+        return false;
+    }
+    return std::all_of(value.begin(), value.end(), [](unsigned char character) {
+        return character >= static_cast<unsigned char>('0') &&
+            character <= static_cast<unsigned char>('9');
+    });
+}
+
+void replace_token(std::string& value, const std::string& token,
+                   const std::string& replacement) {
+    std::size_t position = value.find(token);
+    while (position != std::string::npos) {
+        value.replace(position, token.size(), replacement);
+        position = value.find(token, position + replacement.size());
+    }
+}
+
 std::vector<std::string> split(const std::string& value, char delimiter) {
     std::vector<std::string> result;
     std::size_t begin = 0U;
@@ -173,7 +195,8 @@ EngineResult<std::vector<std::string>> parse_list(
     char delimiter,
     bool paths,
     const std::string& library_directory,
-    std::uint32_t target_sdk_version = 0U) {
+    std::uint32_t target_sdk_version = 0U,
+    const std::string& vndk_version = {}) {
     const auto found = properties.find(key);
     if (found == properties.end() || found->second.empty()) {
         return EngineResult<std::vector<std::string>>::success({});
@@ -198,6 +221,16 @@ EngineResult<std::vector<std::string>> parse_list(
                     sdk_token = value.find("${SDK_VER}", sdk_token + sdk_value.size());
                 }
             }
+            const std::string vndk_suffix =
+                vndk_version.empty() || vndk_version == "current"
+                    ? std::string{}
+                    : "-" + vndk_version;
+            const std::string vndk_apex_suffix =
+                vndk_version.empty() || vndk_version == "current"
+                    ? std::string{}
+                    : "v" + vndk_version;
+            replace_token(value, "${VNDK_VER}", vndk_suffix);
+            replace_token(value, "${VNDK_APEX_VER}", vndk_apex_suffix);
             if (!valid_absolute_path(value)) {
                 return EngineResult<std::vector<std::string>>::failure(
                     EngineErrorCode::InvalidArgument, "invalid linker namespace path in: " + key);
@@ -318,6 +351,10 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
         return EngineResult<GuestLinkerConfig>::failure(
             EngineErrorCode::InvalidArgument, "invalid Bionic linker config section name");
     }
+    if (!valid_vndk_version(options_.vndk_version)) {
+        return EngineResult<GuestLinkerConfig>::failure(
+            EngineErrorCode::InvalidArgument, "invalid Guest ro.vndk.version value");
+    }
     std::map<std::string, std::string> mappings;
     auto sections = parse_sections(contents, mappings, options_);
     if (!sections.ok()) {
@@ -398,8 +435,8 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
         }
         const std::string search_key = prefix + sanitizer_suffix + "search.paths";
         const std::string permitted_key = prefix + sanitizer_suffix + "permitted.paths";
-        auto search = parse_list(properties, search_key, ':', true, options_.library_directory, target_sdk_version);
-        auto permitted = parse_list(properties, permitted_key, ':', true, options_.library_directory, target_sdk_version);
+        auto search = parse_list(properties, search_key, ':', true, options_.library_directory, target_sdk_version, options_.vndk_version);
+        auto permitted = parse_list(properties, permitted_key, ':', true, options_.library_directory, target_sdk_version, options_.vndk_version);
         auto links = parse_list(properties, prefix + "links", ',', false, options_.library_directory);
         if (!search.ok() || !permitted.ok() || !links.ok()) {
             const EngineError& error = !search.ok() ? search.error : (!permitted.ok() ? permitted.error : links.error);
