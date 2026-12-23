@@ -825,3 +825,15 @@ Reads remain sourced from the Guest's read-only `prop_area` snapshot because Bio
 - This transport is a POSIX implementation for a Host-visible socket endpoint belonging to a Guest namespace. It does not create or expose a Host Android property socket, and it does not implement the init daemon, peer-credential authorization, property_contexts or SELinux checks.
 - CI run for the preceding protocol/client commit `e912f73ae9c30264744dcd689badc857391efc44`: run `51327985232` completed successfully. The transport commits trigger their own Debug/Release validation; do not treat this slice as verified until those jobs pass.
 - Commits: `f1d61ffac6bd9abbde8a130d0c5044dfe1e78ac3`, `f340622e2673521306cc58c77f69f6969f37ad43`, `aa804487d280c28f73c63d73e62d2896a8ca469a`, `c7d71f7d5183d4dde86e7bc4490e715d75736779`.
+
+
+### 2026-12-23 — Guest property service dispatcher and fail-closed authorization
+
+- Added `GuestPropertyServiceDaemon` as a bounded protocol dispatcher. It validates the supplied VM identity, decodes v1/v2 frames, invokes an injected authorization policy, and writes only through an injected Guest property writer.
+- Added `GuestPropertyPeerIdentity` carrying VM instance, UID, GID, PID and an optional security-context string. The accepted-socket owner must obtain these values from the actual Guest endpoint; the dispatcher does not trust data embedded in the request.
+- Added `DenyAllGuestPropertyAuthorizationPolicy` as the safe default. No property writes are allowed until an explicit policy adapter is provided. Policy errors are treated as denial.
+- Added `GuestPropertyAreaWriter` adapter. Existing GuestPropertyArea validation and immutable `ro.*` semantics remain in force.
+- V2 returns the four-byte service error. V1 emits no response payload and requires the caller to close the connection; the dispatch result retains the internal error because legacy framing cannot report it.
+- Added daemon tests for default denial, successful policy-gated write, VM isolation, authorization failure and v1 close semantics.
+- Fixed Release-only test defect: side-effecting socket setup/send calls are no longer placed inside `assert()`, which is compiled out under `NDEBUG`.
+- Scope: this is not yet a listening daemon or a full Android init property service. A real socket accept loop, trusted peer-credential acquisition, property_contexts policy, SELinux checks and Guest init integration remain separate work.
