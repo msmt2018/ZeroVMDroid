@@ -33,6 +33,7 @@ enum class EngineErrorCode : std::uint16_t {
     InvalidState,
     ResourceExhausted,
     DescriptorNotFound,
+    FileNotFound,
     DescriptorOperationFailed,
     SyscallNotRegistered,
     SyscallHandlerFailed,
