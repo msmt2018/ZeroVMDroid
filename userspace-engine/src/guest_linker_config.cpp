@@ -190,7 +190,10 @@ EngineResult<std::vector<std::string>> parse_list(
                 return EngineResult<std::vector<std::string>>::failure(
                     EngineErrorCode::InvalidArgument, "invalid linker namespace path in: " + key);
             }
-        } else if (!valid_library(value) && key.find(".shared_libs") != std::string::npos) {
+        } else if (!valid_library(value) &&
+                   (key.find(".shared_libs") != std::string::npos ||
+                    key.find(".allowed_libs") != std::string::npos ||
+                    key.find(".whitelisted") != std::string::npos)) {
             return EngineResult<std::vector<std::string>>::failure(
                 EngineErrorCode::InvalidArgument, "invalid shared library name in: " + key);
         } else if (key.find(".links") != std::string::npos && !valid_name(value)) {
@@ -346,6 +349,24 @@ EngineResult<GuestLinkerConfig> GuestLinkerConfigParser::parse_section(
         config.search_paths = std::move(search.value);
         config.permitted_paths = std::move(permitted.value);
         config.linked_namespaces = std::move(links.value);
+        const std::string allowed_key = prefix + "allowed_libs";
+        const std::string legacy_key = prefix + "whitelisted";
+        const auto allowed_property = properties.find(allowed_key);
+        const auto legacy_property = properties.find(legacy_key);
+        if (allowed_property != properties.end() && legacy_property != properties.end()) {
+            return EngineResult<GuestLinkerConfig>::failure(
+                EngineErrorCode::InvalidArgument,
+                "Bionic namespace must not define both allowed_libs and deprecated whitelisted");
+        }
+        if (allowed_property != properties.end() || legacy_property != properties.end()) {
+            const std::string& key = allowed_property != properties.end() ? allowed_key : legacy_key;
+            auto allowed = parse_list(properties, key, ':', false, options_.library_directory);
+            if (!allowed.ok()) {
+                return EngineResult<GuestLinkerConfig>::failure(allowed.error.code, allowed.error.message);
+            }
+            config.has_allowed_libraries = true;
+            config.allowed_libraries = std::move(allowed.value);
+        }
         for (const std::string& target : config.linked_namespaces) {
             const std::string link_key = prefix + "link." + target + ".shared_libs";
             auto libraries = parse_list(properties, link_key, ':', false, options_.library_directory);
