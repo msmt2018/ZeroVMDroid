@@ -32,6 +32,20 @@ struct GuestPropertyContextEntry final {
     std::optional<GuestPropertyValueType> value_type;
 };
 
+enum class GuestPropertyContextPartition : std::uint8_t {
+    Platform,
+    Apex,
+    SystemExt,
+    Vendor,
+    Product,
+    Odm
+};
+
+struct GuestPropertyContextPartitionFile final {
+    GuestPropertyContextPartition partition{GuestPropertyContextPartition::Platform};
+    std::string_view contents;
+};
+
 struct GuestPropertyContextParserOptions final {
     std::size_t maximum_file_bytes{1024U * 1024U};
     std::size_t maximum_entries{16384U};
@@ -48,6 +62,12 @@ public:
 
     [[nodiscard]] static EngineResult<GuestPropertyContexts> parse(
         std::string_view contents,
+        GuestPropertyContextParserOptions options = {});
+
+    // Merges partition files in AOSP init order. Duplicate exact/prefix keys
+    // are rejected, matching the property-info trie builder's collision rule.
+    [[nodiscard]] static EngineResult<GuestPropertyContexts> parse_partitions(
+        const std::vector<GuestPropertyContextPartitionFile>& partition_files,
         GuestPropertyContextParserOptions options = {});
 
     [[nodiscard]] EngineResult<GuestPropertyContextEntry> resolve(
