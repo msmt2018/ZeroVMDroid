@@ -732,3 +732,14 @@ Tests cover exact search-path access, permitted subdirectory access, rejection o
 - `GuestLinkerConfig::enable_target_sdk_version` preserves the section's opt-in decision, defaulting to false when the property is absent.
 - This is configuration metadata only. Reading the executable-directory `.version` file, falling back to the Guest platform API level, expanding `${SDK_VER}` in linker paths, and applying the resulting target SDK version to Guest runtime compatibility state are not implemented by this change.
 - AOSP documents that the flag enables reading `dirname(executable_path)/.version`, and that the parsed value feeds linker path substitutions and linker configuration state. See the Bionic implementation and format documentation.
+
+
+### 2026-12-23 — Bionic executable target SDK version loading
+
+- `GuestFileReader` now has an explicit missing-file result contract: missing paths return `EngineErrorCode::FileNotFound`; permission and I/O failures must not be translated into absence.
+- When the selected linkerconfig section enables `enable.target.sdk.version`, `load_guest_linker_config()` reads `dirname(executable_path)/.version` through the Guest VFS with a 64-byte default bound.
+- A present `.version` file must contain one positive decimal integer in the signed-int range after surrounding whitespace is trimmed. Empty, malformed, zero, overflowed and oversized values fail closed.
+- A missing `.version` file falls back only to an explicitly supplied Guest platform API level. If no valid Guest API level was supplied, loading fails instead of guessing from the Host build SDK.
+- The resolved target SDK version is retained in `GuestLinkerConfig::target_sdk_version` and expands `${SDK_VER}` in namespace search/permitted paths. Config sections without the opt-in do not read `.version`.
+- Tests cover explicit version 33, fallback API 35, absent fallback, malformed and empty files, oversized input, and path expansion.
+- This remains linkerconfig metadata/path selection; it does not yet set Android framework compatibility state or implement target-SDK-dependent syscall/property behavior.
