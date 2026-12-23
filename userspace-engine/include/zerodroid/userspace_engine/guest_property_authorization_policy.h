@@ -19,7 +19,7 @@ struct GuestPropertyContextAccessRule final {
 };
 
 // This policy combines AOSP property_contexts name/type resolution with an
-// explicit Guest peer allow-list. It is not SELinux enforcement: SO_PEERCRED
+// explicit kernel peer credential allow-list. It is not SELinux enforcement: SO_PEERCRED
 // currently supplies UID/GID/PID, while security_context may remain empty.
 class GuestPropertyContextAuthorizationPolicy final
     : public GuestPropertyAuthorizationPolicy {
