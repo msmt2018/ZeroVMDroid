@@ -16,7 +16,7 @@ using namespace zerodroid::userspace;
 
 GuestPropertyContexts make_contexts() {
     const auto parsed = GuestPropertyContexts::parse(
-        "test. u:object_r:test_prop:s0 prefix string\n"
+        "test. u:object_r:test_prop:s0 string\n"
         "ro.build.type u:object_r:build_prop:s0 exact string\n"
         "persist.feature.enabled u:object_r:feature_prop:s0 exact bool\n");
     CHECK(parsed.ok());
