@@ -1742,6 +1742,30 @@ int main() {
     const auto unmapped_linker_executable = linker_config_parser.parse_for_executable(
         bionic_linker_config, "/vendor/bin/vendor_process");
     assert(!unmapped_linker_executable.ok());
+    const std::vector<std::uint8_t> linker_config_bytes(
+        bionic_linker_config.begin(), bionic_linker_config.end());
+    MapGuestFileReader linker_config_reader({
+        {"/linkerconfig/ld.config.txt", linker_config_bytes}
+    });
+    const auto loaded_linker_config = load_guest_linker_config(
+        linker_config_reader, "/system/bin/app_process64", linker_config_parser);
+    assert(loaded_linker_config.ok());
+    const auto loaded_graph_options = load_guest_object_graph_options(
+        linker_config_reader, "/system/bin/app_process64", linker_config_parser);
+    assert(loaded_graph_options.ok());
+    assert(loaded_graph_options.value.default_namespace == "default");
+    assert(loaded_graph_options.value.namespaces.size() == 3U);
+    const auto missing_guest_linker_config = load_guest_linker_config(
+        missing_dependency_reader, "/system/bin/app_process64", linker_config_parser);
+    assert(!missing_guest_linker_config.ok());
+    const auto oversized_guest_linker_config = load_guest_linker_config(
+        linker_config_reader, "/system/bin/app_process64", linker_config_parser, 8U);
+    assert(!oversized_guest_linker_config.ok());
+    const auto invalid_guest_config_path = load_guest_linker_config(
+        linker_config_reader, "/system/bin/app_process64", linker_config_parser,
+        1024U * 1024U, "/linkerconfig/../outside.txt");
+    assert(!invalid_guest_config_path.ok());
+
 
     return 0;
 }
