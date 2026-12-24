@@ -234,7 +234,7 @@ EngineResult<std::vector<std::uint8_t>> GuestPropertyAreaImageBuilder::build(
         }
 
         std::vector<EncodedNode> encoded;
-        std::size_t cursor = 0U;
+        std::size_t cursor = kNodeFixedBytes;
         std::vector<const TrieNode*> root_children;
         root_children.reserve(root.children.size());
         for (const auto& child : root.children) {
