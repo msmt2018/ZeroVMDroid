@@ -4,8 +4,14 @@
 
 namespace zerodroid::userspace {
 
-RuntimeInstance::RuntimeInstance(RuntimeInstanceConfig config)
-    : config_(std::move(config)) {}
+RuntimeInstance::RuntimeInstance(
+    RuntimeInstanceConfig config,
+    RuntimeInstanceServices services)
+    : config_(std::move(config)), services_(services) {}
+
+RuntimeInstance::~RuntimeInstance() {
+    (void)stop();
+}
 
 EngineError RuntimeInstance::prepare() {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -16,6 +22,31 @@ EngineError RuntimeInstance::prepare() {
         config_.writable_data_directory.empty() || config_.guest_abi != "arm64-v8a") {
         return EngineError{EngineErrorCode::InvalidArgument, "invalid runtime instance configuration"};
     }
+
+    if (config_.property_service.has_value()) {
+        if (services_.guest_files == nullptr || services_.property_writer == nullptr ||
+            services_.credential_provider == nullptr) {
+            return EngineError{
+                EngineErrorCode::InvalidArgument,
+                "property service requires GuestFileReader, GuestPropertyWriter and peer credential provider"};
+        }
+        if (config_.property_service->instance_id != config_.instance_id) {
+            return EngineError{
+                EngineErrorCode::InvalidArgument,
+                "property service VM instance id does not match RuntimeInstance"};
+        }
+
+        auto created = GuestPropertyServiceRuntime::create(
+            *services_.guest_files,
+            *services_.property_writer,
+            *services_.credential_provider,
+            *config_.property_service);
+        if (!created.ok()) {
+            return created.error;
+        }
+        property_service_runtime_ = std::move(created.value);
+    }
+
     state_ = RuntimeState::Prepared;
     return EngineError::success();
 }
@@ -24,6 +55,12 @@ EngineError RuntimeInstance::start() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (state_ != RuntimeState::Prepared) {
         return EngineError{EngineErrorCode::InvalidState, "start requires Prepared state"};
+    }
+    if (property_service_runtime_ != nullptr) {
+        const EngineError service_error = property_service_runtime_->start();
+        if (!service_error.ok()) {
+            return service_error;
+        }
     }
     state_ = RuntimeState::Running;
     return EngineError::success();
@@ -58,7 +95,12 @@ EngineError RuntimeInstance::stop() {
         }
         state_ = RuntimeState::Stopping;
     }
+
+    if (property_service_runtime_ != nullptr) {
+        property_service_runtime_->stop();
+    }
     descriptors_.close_all();
+
     {
         std::lock_guard<std::mutex> lock(mutex_);
         state_ = RuntimeState::Stopped;
@@ -74,6 +116,10 @@ EngineError RuntimeInstance::fail(std::string reason) {
         }
         failure_reason_ = std::move(reason);
         state_ = RuntimeState::Failed;
+    }
+
+    if (property_service_runtime_ != nullptr) {
+        property_service_runtime_->stop();
     }
     descriptors_.close_all();
     return EngineError::success();
