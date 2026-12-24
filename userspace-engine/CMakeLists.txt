@@ -52,6 +52,10 @@ target_compile_options(zerodroid_userspace_engine
 )
 
 if(BUILD_TESTING)
+    # The test programs use assert() as their lightweight assertion facility.
+    # Keep assertions enabled in Release configurations as well.
+    add_compile_options(-UNDEBUG)
+
     add_executable(zerodroid_userspace_engine_tests
         tests/engine_tests.cpp
     )
