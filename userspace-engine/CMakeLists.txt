@@ -89,7 +89,22 @@ if(BUILD_TESTING)
         COMMAND zerodroid_guest_property_area_image_tests
     )
 
-    add_executable(zerodroid_guest_property_service_daemon_tests
+
+    add_executable(zerodroid_guest_property_area_mapping_tests
+        tests/guest_property_area_mapping_tests.cpp
+    )
+    target_link_libraries(zerodroid_guest_property_area_mapping_tests
+        PRIVATE zerodroid_userspace_engine
+    )
+    target_compile_features(zerodroid_guest_property_area_mapping_tests PRIVATE cxx_std_17)
+    target_compile_options(zerodroid_guest_property_area_mapping_tests
+        PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow
+    )
+    add_test(
+        NAME zerodroid_guest_property_area_mapping_tests
+        COMMAND zerodroid_guest_property_area_mapping_tests
+    )
+\n    add_executable(zerodroid_guest_property_service_daemon_tests
         tests/guest_property_service_daemon_tests.cpp
     )
     target_link_libraries(zerodroid_guest_property_service_daemon_tests
