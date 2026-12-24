@@ -266,6 +266,9 @@ EngineResult<std::vector<std::uint8_t>> GuestPropertyAreaImageBuilder::build(
         write_u32(image, 4U, static_cast<std::uint32_t>(snapshot.serial & 0xffffffffU));
         write_u32(image, 8U, kMagic);
         write_u32(image, 12U, kVersion);
+        // The root trie node occupies data offset zero. Its children pointer
+        // is the final uint32 field in the 20-byte node header.
+        write_u32(image, kHeaderBytes + 16U, root_offset.value);
 
         for (const EncodedNode& node : encoded) {
             const std::size_t offset = kHeaderBytes + node.offset;
