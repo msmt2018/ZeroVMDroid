@@ -16,6 +16,7 @@ namespace {
 constexpr std::size_t kHeaderBytes = 128U;
 constexpr std::size_t kNodeFixedBytes = 20U;
 constexpr std::size_t kPropertyFixedBytes = 96U;
+constexpr std::size_t kDirtyBackupBytes = 92U;
 constexpr std::size_t kPropertyValueBytes = 92U;
 constexpr std::uint32_t kMagic = 0x504f5250U;
 constexpr std::uint32_t kVersion = 0xfc6ed0abU;
@@ -191,7 +192,9 @@ EngineResult<std::uint32_t> encode_sibling_tree(
 EngineResult<std::vector<std::uint8_t>> GuestPropertyAreaImageBuilder::build(
     const GuestPropertySnapshot& snapshot,
     GuestPropertyAreaImageBuilderOptions options) {
-    if (options.maximum_image_bytes < kHeaderBytes + kNodeFixedBytes ||
+    if (options.maximum_image_bytes < kHeaderBytes + kNodeFixedBytes + kDirtyBackupBytes ||
+        options.area_size_bytes < kHeaderBytes + kNodeFixedBytes + kDirtyBackupBytes ||
+        options.area_size_bytes > options.maximum_image_bytes ||
         options.maximum_properties == 0U || options.maximum_name_bytes == 0U ||
         options.maximum_value_bytes == 0U ||
         options.maximum_value_bytes >= kPropertyValueBytes ||
@@ -234,7 +237,7 @@ EngineResult<std::vector<std::uint8_t>> GuestPropertyAreaImageBuilder::build(
         }
 
         std::vector<EncodedNode> encoded;
-        std::size_t cursor = kNodeFixedBytes;
+        std::size_t cursor = kNodeFixedBytes + kDirtyBackupBytes;
         std::vector<const TrieNode*> root_children;
         root_children.reserve(root.children.size());
         for (const auto& child : root.children) {
@@ -253,12 +256,12 @@ EngineResult<std::vector<std::uint8_t>> GuestPropertyAreaImageBuilder::build(
         }
         cursor = aligned_cursor;
         if (cursor > std::numeric_limits<std::uint32_t>::max() ||
-            cursor > options.maximum_image_bytes - kHeaderBytes) {
+            cursor > options.area_size_bytes - kHeaderBytes) {
             return EngineResult<std::vector<std::uint8_t>>::failure(
                 EngineErrorCode::ResourceExhausted, "property image exceeds configured limit");
         }
 
-        std::vector<std::uint8_t> image(kHeaderBytes + cursor, 0U);
+        std::vector<std::uint8_t> image(options.area_size_bytes, 0U);
         write_u32(image, 0U, to_offset(cursor));
         write_u32(image, 4U, static_cast<std::uint32_t>(snapshot.serial & 0xffffffffU));
         write_u32(image, 8U, kMagic);
