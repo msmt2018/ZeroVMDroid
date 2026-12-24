@@ -1,6 +1,7 @@
 #include "zerodroid/userspace_engine/guest_property_service_runtime.h"
 
 #include "zerodroid/userspace_engine/guest_property_area.h"
+#include "zerodroid/userspace_engine/runtime_instance.h"
 
 #include <cstdio>
 #include <cstdlib>
