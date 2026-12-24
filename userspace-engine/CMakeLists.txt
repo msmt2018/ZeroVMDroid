@@ -11,6 +11,8 @@ add_library(zerodroid_userspace_engine STATIC
     src/guest_linker_config.cpp
     src/guest_property_area.cpp
     src/guest_property_area_image.cpp
+    src/guest_property_area_image_builder.cpp
+    src/guest_property_area_mapping.cpp
     src/guest_property_contexts.cpp
     src/guest_property_contexts_loader.cpp
     src/guest_property_authorization_policy.cpp
@@ -104,7 +106,7 @@ if(BUILD_TESTING)
         NAME zerodroid_guest_property_area_mapping_tests
         COMMAND zerodroid_guest_property_area_mapping_tests
     )
-\n    add_executable(zerodroid_guest_property_service_daemon_tests
+    add_executable(zerodroid_guest_property_service_daemon_tests
         tests/guest_property_service_daemon_tests.cpp
     )
     target_link_libraries(zerodroid_guest_property_service_daemon_tests
