@@ -133,3 +133,27 @@ authorization.
   `DenyAllGuestPropertyAuthorizationPolicy`. The context-backed policy is
   opt-in and must be wired by the trusted VM service owner with an explicit
   allow-list.
+
+
+## Guest security-context identity boundary
+
+`PosixGuestPropertyPeerCredentialProvider` obtains only the Host
+kernel-authenticated PID/UID/GID through `SO_PEERCRED`. Those values
+must not be interpreted as a Guest SELinux domain, and `SO_PEERSEC`
+must not be used as a substitute: it reports the Host kernel's peer security
+label, not the Guest process label maintained by this userspace runtime.
+
+When Guest-domain authorization is required, the VM owner may inject a
+`GuestPropertyPeerSecurityContextResolver`. The resolver maps the
+authenticated socket peer and VM instance to a Guest security context using
+the engine's trusted Guest process/security metadata. The provider validates
+that the returned label is non-empty, bounded to 256 printable ASCII bytes,
+and contains no whitespace or control characters. Resolver errors and invalid
+labels fail closed. Without a resolver, `security_context` remains
+empty and only explicitly configured UID/GID rules can match.
+
+The resolver is an identity adapter, not SELinux policy evaluation. It does
+not load policy binaries, compute type transitions, evaluate allow rules, or
+replace Android init's property permission checks. A production resolver must
+be backed by a trusted per-VM process identity table; it must never infer a
+Guest domain from a Host UID/GID alone.
