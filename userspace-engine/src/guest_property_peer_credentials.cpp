@@ -15,8 +15,9 @@ bool valid_guest_security_context(const std::string& context) noexcept {
     if (context.empty() || context.size() > 256U) {
         return false;
     }
-    for (const unsigned char character : context) {
-        if (character < 0x21U || character > 0x7eU || character == 0x00U) {
+    for (const char raw_character : context) {
+        const auto character = static_cast<unsigned char>(raw_character);
+        if (character < 0x21U || character > 0x7eU) {
             return false;
         }
     }
