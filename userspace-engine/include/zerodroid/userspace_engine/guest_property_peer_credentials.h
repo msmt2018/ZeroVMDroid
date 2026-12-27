@@ -2,6 +2,9 @@
 
 #include "zerodroid/userspace_engine/guest_property_service_daemon.h"
 
+#include <cstdint>
+#include <string>
+
 namespace zerodroid::userspace {
 
 // Reads identity from the accepted Guest property-service socket itself.
