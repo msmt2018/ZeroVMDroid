@@ -849,3 +849,36 @@ Reads remain sourced from the Guest's read-only `prop_area` snapshot because Bio
 - This is credential acquisition only, not a complete connection handler or listening daemon. The caller remains responsible for accepting only sockets belonging to the intended Guest namespace and for supplying the corresponding VM instance ID.
 - Source commits: `992ae5c751ac9a575c0c98d1e12bc7b43176fc5b`, `d4867bb63664a1e34a61e4c2795340a43bc1ada4`.
 - Test/CMake commits: `fa29ef81bc0724517662372e7da30602c90dd761`, `26b56b9925827a0053d09f5f20cdfdf782798983`.
+
+
+### 2026-12-27 — Guest property peer security-context resolution boundary
+
+- Added `GuestPropertyPeerSecurityContextResolver`, an injected adapter that
+  resolves a Guest SELinux domain from the authenticated VM instance and
+  Host-kernel peer PID/UID/GID. The resolver must be backed by trusted
+  per-VM Guest process/security metadata.
+- `PosixGuestPropertyPeerCredentialProvider` continues to use
+  `SO_PEERCRED` only for Host-kernel-authenticated PID/UID/GID. It does not
+  use `SO_PEERSEC`: that option would report the Host peer security label,
+  not the Guest process domain represented by this userspace runtime.
+- When a resolver is injected, resolver failures and invalid labels fail
+  closed. Labels must be non-empty, at most 256 printable ASCII bytes, and
+  contain no whitespace/control characters. Without a resolver, the Guest
+  security context remains empty; only explicit UID/GID policy entries can
+  match.
+- Extended peer-credential tests for successful Guest-domain resolution,
+  resolver failure, and malformed-label rejection. Existing CMake target
+  already registers `guest_property_peer_credentials_tests`.
+- Updated `docs/development/GUEST_PROPERTY_CONTEXTS.md` with the trust
+  boundary and production resolver requirements.
+- Source commits: `2a9180970804da599f6d2c84648f7f5ea68acd25`,
+  `1a5a0f381615f034f8952d268ddf2db3b4847487`,
+  `2a2a60a374b5b90ad4c9dbf61fb589af4e04bce8`,
+  `bd65c7886c94bde22657becd65a45a302a1e0a42`.
+- Test/docs commits: `b42ee04480bd4516a589d98f0bd1fdd6b0633e68`,
+  `24e76aae3969000b507e71c13877dc298eaf83f0`,
+  `967d41c11424ccae046147442f7fa2e55523248a`.
+- GitHub Actions run `52139653889` is in progress for the latest test commit.
+  Do not mark this slice COMPILED or UNIT-TESTED until Debug/Release build
+  and CTest complete successfully. Android NDK/device validation remains
+  outstanding.
